@@ -44,9 +44,19 @@ from .qr_utils import (
     _generate_qr_svg,
     _nwc_lnurl_bech32,
 )
+from .routers import backups as _backups_router
+from .routers import domains as _domains_router
 from .routers import matrix as _matrix_router
+from .routers import network as _network_router
 from .routers import nwc as _nwc_router
+from .routers import onboarding as _onboarding_router
+from .routers import security as _security_router
 from .routers import system_locale as _system_locale_router
+from .routers.domains import (
+    _run_njalla_ddns,
+    migrate_legacy_njalla_script as _domains_migrate_legacy_njalla,
+)
+from .routers.onboarding import ROLE_STATE_NIX
 from .routers.system_locale import SUPPORTED_LOCALES
 from . import support_ops as _support_ops
 from . import backup_ops as _backup_ops
@@ -2861,156 +2871,19 @@ async def onboarding(request: Request):
     )
 
 
-@app.get("/api/onboarding/status")
-async def api_onboarding_status():
-    _ensure_onboarding_reopened_for_migration()
-    complete = os.path.exists(ONBOARDING_FLAG)
-    return {"complete": complete}
-
-
-@app.post("/api/onboarding/complete")
-async def api_onboarding_complete():
-    os.makedirs(os.path.dirname(ONBOARDING_FLAG), exist_ok=True)
-    try:
-        with open(ONBOARDING_FLAG, "w") as f:
-            f.write("")
-    except OSError as exc:
-        raise HTTPException(status_code=500, detail=f"Could not write flag file: {exc}")
-
-    # Trigger a NixOS rebuild now that domains/ports/SSL are configured.
-    # This is especially important after a role upgrade (Node → Server+Desktop)
-    # where the rebuild was deferred until onboarding collected all required config.
-    try:
-        open(REBUILD_LOG, "w").close()
-    except OSError:
-        pass
-
-    await asyncio.create_subprocess_exec(
-        "systemctl", "reset-failed", REBUILD_UNIT,
-        stdout=asyncio.subprocess.DEVNULL,
-        stderr=asyncio.subprocess.DEVNULL,
+app.include_router(
+    _onboarding_router.create_router(
+        onboarding_flag=ONBOARDING_FLAG,
+        autolaunch_disable_flag=AUTOLAUNCH_DISABLE_FLAG,
+        rebuild_log=REBUILD_LOG,
+        rebuild_unit=REBUILD_UNIT,
+        reboot_unit=REBOOT_UNIT,
+        role_categories=ROLE_CATEGORIES,
+        role_labels=ROLE_LABELS,
+        category_order=CATEGORY_ORDER,
+        ensure_onboarding_reopened_for_migration=_ensure_onboarding_reopened_for_migration,
     )
-    proc = await asyncio.create_subprocess_exec(
-        "systemctl", "start", "--no-block", REBUILD_UNIT,
-        stdout=asyncio.subprocess.DEVNULL,
-        stderr=asyncio.subprocess.DEVNULL,
-    )
-    await proc.wait()
-
-    return {"ok": True}
-
-
-@app.get("/api/migration/password-status")
-async def api_migration_password_status():
-    """Return whether a migration-generated password is awaiting acknowledgement."""
-    pw = sp.migration_pending()
-    return {"pending": True, "password": pw} if pw else {"pending": False}
-
-
-@app.post("/api/migration/password-acknowledge")
-async def api_migration_password_acknowledge():
-    """Acknowledge the migration password: apply it to /etc/shadow and the display copy."""
-    try:
-        ok = await asyncio.get_event_loop().run_in_executor(None, sp.acknowledge_migration)
-    except subprocess.CalledProcessError as exc:
-        raise HTTPException(status_code=500, detail=(exc.stderr or "chpasswd failed").strip())
-    if not ok:
-        raise HTTPException(status_code=404, detail="No migration password pending.")
-    return {"ok": True}
-
-
-# ── Auto-launch endpoints ─────────────────────────────────────────
-
-@app.get("/api/autolaunch/status")
-async def api_autolaunch_status():
-    """Check if Hub auto-launch on login is enabled."""
-    disabled = os.path.exists(AUTOLAUNCH_DISABLE_FLAG)
-    return {"enabled": not disabled}
-
-
-class AutolaunchToggleRequest(BaseModel):
-    enabled: bool
-
-
-@app.post("/api/autolaunch/toggle")
-async def api_autolaunch_toggle(req: AutolaunchToggleRequest):
-    """Enable or disable Hub auto-launch on login."""
-    if req.enabled:
-        # Remove the disable flag to enable auto-launch
-        try:
-            os.remove(AUTOLAUNCH_DISABLE_FLAG)
-        except FileNotFoundError:
-            pass
-    else:
-        # Create the disable flag to suppress auto-launch
-        os.makedirs(os.path.dirname(AUTOLAUNCH_DISABLE_FLAG), exist_ok=True)
-        try:
-            with open(AUTOLAUNCH_DISABLE_FLAG, "w") as f:
-                f.write("")
-        except OSError as exc:
-            raise HTTPException(status_code=500, detail=f"Could not write flag file: {exc}")
-    return {"ok": True, "enabled": req.enabled}
-
-
-@app.get("/api/config")
-async def api_config():
-    cfg = load_config()
-    role = cfg.get("role", "server_plus_desktop")
-    allowed_cats = ROLE_CATEGORIES.get(role)
-    cats = CATEGORY_ORDER if allowed_cats is None else [
-        c for c in CATEGORY_ORDER if c[0] in allowed_cats
-    ]
-    return {
-        "role": role,
-        "role_label": ROLE_LABELS.get(role, role),
-        "category_order": cats,
-        "feature_manager": True,
-    }
-
-
-ROLE_STATE_NIX = """\
-# THIS FILE IS AUTO-GENERATED. DO NOT EDIT.
-{ config, lib, ... }:
-{
-  sovran_systemsOS.roles.server_plus_desktop = lib.mkDefault true;
-  sovran_systemsOS.roles.desktop = lib.mkDefault false;
-  sovran_systemsOS.roles.node = lib.mkDefault false;
-}
-"""
-
-
-@app.post("/api/role/upgrade-to-server")
-async def api_upgrade_to_server():
-    """Upgrade from Node role to Server+Desktop role."""
-    cfg = load_config()
-    if cfg.get("role", "server_plus_desktop") != "node":
-        raise HTTPException(status_code=400, detail="Upgrade is only available for the Node role.")
-
-    try:
-        with open("/etc/nixos/role-state.nix", "w") as f:
-            f.write(ROLE_STATE_NIX)
-    except OSError as exc:
-        raise HTTPException(status_code=500, detail=f"Failed to write role-state.nix: {exc}")
-
-    # Reset onboarding so the wizard runs for the newly unlocked services
-    try:
-        os.remove(ONBOARDING_FLAG)
-    except FileNotFoundError:
-        pass
-
-    # Don't rebuild yet — the user needs to configure domains, SSL email,
-    # and ports first via the onboarding wizard. Reboot so onboarding runs.
-    try:
-        proc = await asyncio.create_subprocess_exec(
-            "/run/current-system/sw/bin/systemctl", "start", "--no-block", REBOOT_UNIT,
-            stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.DEVNULL,
-        )
-        await proc.wait()
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Failed to initiate reboot: {exc}")
-
-    return {"ok": True, "status": "rebooting_to_onboarding"}
+)
 
 
 # ── Bitcoin IBD sync helper ───────────────────────────────────────
@@ -3835,149 +3708,27 @@ async def api_service_detail(unit: str, icon: str | None = None):
     return service_detail
 
 
-@app.get("/api/network")
-async def api_network():
+def _set_cached_external_ip(value: str) -> None:
     global _cached_external_ip
-    loop = asyncio.get_event_loop()
-    internal, external = await asyncio.gather(
-        loop.run_in_executor(None, _get_internal_ip),
-        loop.run_in_executor(None, _get_external_ip),
+    _cached_external_ip = value
+
+
+app.include_router(
+    _network_router.create_router(
+        get_internal_ip=_get_internal_ip,
+        get_external_ip=_get_external_ip,
+        save_internal_ip=_save_internal_ip,
+        set_cached_external_ip=_set_cached_external_ip,
+        get_listening_ports=_get_listening_ports,
+        get_firewall_allowed_ports=_get_firewall_allowed_ports,
+        check_port_status=_check_port_status,
+        read_hub_overrides=_read_hub_overrides,
+        feature_service_map=FEATURE_SERVICE_MAP,
+        feature_icon_map=FEATURE_ICON_MAP,
+        router_forward_only_units=ROUTER_FORWARD_ONLY_UNITS,
+        service_port_requirements=SERVICE_PORT_REQUIREMENTS,
     )
-    # Keep the internal-ip file in sync for credential lookups
-    _save_internal_ip(internal)
-    _cached_external_ip = external
-    return {"internal_ip": internal, "external_ip": external}
-
-
-class PortCheckRequest(BaseModel):
-    ports: list[dict]
-
-
-@app.post("/api/ports/status")
-async def api_ports_status(req: PortCheckRequest):
-    """Check port status locally using ss and firewall rules — no external calls."""
-    loop = asyncio.get_event_loop()
-    internal_ip, listening, allowed = await asyncio.gather(
-        loop.run_in_executor(None, _get_internal_ip),
-        loop.run_in_executor(None, _get_listening_ports),
-        loop.run_in_executor(None, _get_firewall_allowed_ports),
-    )
-
-    port_results = []
-    for p in req.ports:
-        port_str = str(p.get("port", ""))
-        protocol = str(p.get("protocol", "TCP"))
-        status = _check_port_status(port_str, protocol, listening, allowed)
-        port_results.append({
-            "port": port_str,
-            "protocol": protocol,
-            "status": status,
-        })
-
-    return {"internal_ip": internal_ip, "ports": port_results}
-
-
-@app.get("/api/ports/health")
-async def api_ports_health():
-    """Aggregate port health across all enabled services."""
-    cfg = load_config()
-    services = cfg.get("services", [])
-
-    # Build reverse map: unit → feature_id (for features with a unit)
-    unit_to_feature = {
-        unit: feat_id
-        for feat_id, unit in FEATURE_SERVICE_MAP.items()
-        if unit is not None
-    }
-
-    loop = asyncio.get_event_loop()
-
-    # Read runtime feature overrides from custom.nix Hub Managed section
-    overrides, *_ = await loop.run_in_executor(None, _read_hub_overrides)
-
-    # Collect port requirements for enabled services only
-    enabled_port_requirements: list[tuple[str, str, list[dict]]] = []
-    for entry in services:
-        unit = entry.get("unit", "")
-        icon = entry.get("icon", "")
-        enabled = entry.get("enabled", True)
-
-        feat_id = unit_to_feature.get(unit)
-        if feat_id is None:
-            feat_id = FEATURE_ICON_MAP.get(icon)
-        if feat_id is not None and feat_id in overrides:
-            enabled = overrides[feat_id]
-
-        if not enabled:
-            continue
-
-        # Router-forwarded ports are not locally verifiable — excluded from
-        # aggregate health so they can't raise a false alarm.
-        if unit in ROUTER_FORWARD_ONLY_UNITS:
-            continue
-
-        ports = SERVICE_PORT_REQUIREMENTS.get(unit, [])
-        if ports:
-            enabled_port_requirements.append((entry.get("name", unit), unit, ports))
-
-    # If no enabled services have port requirements, return ok with zero ports
-    if not enabled_port_requirements:
-        return {
-            "total_ports": 0,
-            "open_ports": 0,
-            "closed_ports": 0,
-            "status": "ok",
-            "affected_services": [],
-        }
-
-    # Run port checks in parallel
-    listening, allowed = await asyncio.gather(
-        loop.run_in_executor(None, _get_listening_ports),
-        loop.run_in_executor(None, _get_firewall_allowed_ports),
-    )
-
-    total_ports = 0
-    open_ports = 0
-    affected_services = []
-
-    for name, unit, ports in enabled_port_requirements:
-        closed = []
-        for p in ports:
-            port_str = str(p.get("port", ""))
-            protocol = str(p.get("protocol", "TCP"))
-            status = _check_port_status(port_str, protocol, listening, allowed)
-            total_ports += 1
-            if status in ("listening", "firewall_open"):
-                open_ports += 1
-            else:
-                closed.append({
-                    "port": port_str,
-                    "protocol": protocol,
-                    "description": p.get("description", ""),
-                })
-        if closed:
-            affected_services.append({
-                "name": name,
-                "unit": unit,
-                "closed_ports": closed,
-            })
-
-    closed_ports = total_ports - open_ports
-
-    if closed_ports == 0:
-        health_status = "ok"
-    elif open_ports == 0:
-        health_status = "critical"
-    else:
-        health_status = "partial"
-
-    return {
-        "total_ports": total_ports,
-        "open_ports": open_ports,
-        "closed_ports": closed_ports,
-        "status": health_status,
-        "affected_services": affected_services,
-    }
+)
 
 
 @app.get("/api/updates/check")
@@ -3994,11 +3745,6 @@ async def api_updates_check():
         return {"available": True, "status": status.lower()}
     comparison["status"] = status.lower()
     return comparison
-
-
-@app.get("/api/ping")
-async def api_ping():
-    return {"ok": True}
 
 
 @app.post("/api/service/{unit}/restart")
@@ -4328,207 +4074,29 @@ async def api_support_audit_log(limit: int = 100):
 
 # ── Backup endpoints ──────────────────────────────────────────────
 
-@app.get("/api/backup/status")
-async def api_backup_status(offset: int = 0):
-    """Poll endpoint: reads backup status file + log file (healing stale RUNNING state)."""
-    loop = asyncio.get_event_loop()
-    await loop.run_in_executor(None, _recover_stale_backup_status)
-    status = await loop.run_in_executor(None, _read_backup_status)
-    new_log, new_offset = await loop.run_in_executor(None, _read_backup_log, offset)
-    target = await loop.run_in_executor(None, _read_backup_target)
-    running = (status == "RUNNING")
-    result = "pending" if running else status.lower()
-    return {
-        "running": running,
-        "result":  result,
-        "log":     new_log,
-        "offset":  new_offset,
-        "target":  target,
-    }
-
-
-@app.get("/api/backup/drives")
-async def api_backup_drives():
-    """Return a list of detected external drives under /run/media/."""
-    loop = asyncio.get_event_loop()
-    drives = await loop.run_in_executor(None, _detect_external_drives)
-    return {"drives": drives}
-
-
-async def _monitor_backup_subprocess(proc: asyncio.subprocess.Process) -> None:
-    """Drain stderr, then mark status FAILED if fallback subprocess exits unexpectedly."""
-    stderr_chunks: list[bytes] = []
-
-    async def _drain_stderr() -> None:
-        if proc.stderr is not None:
-            async for line in proc.stderr:
-                stderr_chunks.append(line)
-
-    drain_task = asyncio.create_task(_drain_stderr())
-    rc = await proc.wait()
-    await drain_task
-
-    if rc == 0:
-        return
-
-    loop = asyncio.get_event_loop()
-    status = await loop.run_in_executor(None, _read_backup_status)
-    if status in {"SUCCESS", "FAILED"}:
-        return
-
-    detail = ""
-    if stderr_chunks:
-        stderr_text = b"".join(stderr_chunks).decode("utf-8", errors="replace").strip()
-        if stderr_text:
-            detail = f" — stderr: {stderr_text}"
-    msg = f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] ERROR: Backup subprocess exited unexpectedly (code {rc}).{detail}"
-    await loop.run_in_executor(None, _append_backup_log, msg)
-    await loop.run_in_executor(None, _write_backup_status, "FAILED")
-
-
-@app.post("/api/backup/run")
-async def api_backup_run(target: str = ""):
-    """Start the detached backup unit (with subprocess fallback in dev/test).
-    Returns immediately; progress is read via /api/backup/status.
-    """
+def _set_backup_launch_monotonic(value: float) -> None:
     global _backup_launch_monotonic
-    loop = asyncio.get_event_loop()
-    await loop.run_in_executor(None, _recover_stale_backup_status)
-    status = await loop.run_in_executor(None, _read_backup_status)
-    if status == "RUNNING" or await loop.run_in_executor(None, _is_backup_genuinely_running):
-        return {"ok": True, "status": "already_running"}
+    _backup_launch_monotonic = value
 
-    drives = await loop.run_in_executor(None, _detect_external_drives)
-    if not drives:
-        raise HTTPException(status_code=400, detail="No external backup drive detected.")
 
-    drive_map = {d.get("path", ""): d for d in drives if d.get("path")}
-    if target:
-        if target not in drive_map:
-            raise HTTPException(status_code=400, detail="Selected backup target is not an available external drive.")
-        selected = drive_map[target]
-    else:
-        selected = drives[0]
-
-    selected_target = selected.get("path", "")
-    selected_fstype = (selected.get("fstype") or "").lower()
-    if selected_fstype and not _is_supported_backup_fstype(selected_target, selected_fstype):
-        raise HTTPException(
-            status_code=400,
-            detail=f"Selected drive filesystem '{selected_fstype}' is not supported for manual backup. Manual Backup requires an ext4-formatted drive.",
-        )
-
-    try:
-        await loop.run_in_executor(None, _write_backup_target, selected_target)
-    except OSError as exc:
-        raise HTTPException(status_code=500, detail=f"Could not record backup target: {exc}")
-
-    # Clear stale log before starting
-    try:
-        with open(BACKUP_LOG, "w") as f:
-            f.write("")
-    except OSError:
-        pass
-
-    try:
-        await loop.run_in_executor(None, _write_backup_status, "RUNNING")
-    except OSError as exc:
-        raise HTTPException(status_code=500, detail=f"Could not set backup status: {exc}")
-
-    _backup_launch_monotonic = time.monotonic()
-
-    await loop.run_in_executor(
-        None,
-        _append_backup_log,
-        f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] Starting backup process…",
+app.include_router(
+    _backups_router.create_router(
+        backup_log=BACKUP_LOG,
+        backup_unit=BACKUP_UNIT,
+        backup_script=BACKUP_SCRIPT,
+        recover_stale_backup_status=_recover_stale_backup_status,
+        read_backup_status=_read_backup_status,
+        write_backup_status=_write_backup_status,
+        read_backup_log=_read_backup_log,
+        append_backup_log=_append_backup_log,
+        read_backup_target=_read_backup_target,
+        write_backup_target=_write_backup_target,
+        is_backup_genuinely_running=_is_backup_genuinely_running,
+        detect_external_drives=_detect_external_drives,
+        is_supported_backup_fstype=_is_supported_backup_fstype,
+        set_backup_launch_monotonic=_set_backup_launch_monotonic,
     )
-
-    # Prefer the dedicated systemd unit so an in-flight backup survives a
-    # sovran-hub-web restart or nixos-rebuild switch.
-    systemctl_bin = "/run/current-system/sw/bin/systemctl"
-    if not os.path.exists(systemctl_bin):
-        systemctl_bin = shutil.which("systemctl") or ""
-
-    if systemctl_bin:
-        try:
-            unit_proc = await asyncio.create_subprocess_exec(
-                systemctl_bin, "start", "--no-block", BACKUP_UNIT,
-                stdout=asyncio.subprocess.DEVNULL,
-                stderr=asyncio.subprocess.PIPE,
-            )
-            _, unit_stderr = await unit_proc.communicate()
-            if unit_proc.returncode == 0:
-                return {"ok": True, "status": "started", "target": selected_target}
-            logger.warning(
-                "systemctl start %s returned %d (%s); falling back to detached subprocess",
-                BACKUP_UNIT,
-                unit_proc.returncode,
-                unit_stderr.decode("utf-8", errors="replace").strip(),
-            )
-        except Exception as exc:
-            logger.warning("Failed to invoke systemctl for %s (%s); falling back to subprocess", BACKUP_UNIT, exc)
-
-    env = dict(os.environ)
-    env["BACKUP_TARGET"] = selected_target
-
-    bash_path = shutil.which("bash")
-    if bash_path is None:
-        no_bash_msg = (
-            f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] ERROR: Cannot start backup:"
-            " interpreter 'bash' not found on PATH."
-            " Ensure pkgs.bash is in the sovran-hub-web service PATH."
-        )
-        await loop.run_in_executor(None, _append_backup_log, no_bash_msg)
-        await loop.run_in_executor(None, _write_backup_status, "FAILED")
-        raise HTTPException(
-            status_code=500,
-            detail="Backup interpreter (bash) not available. Check service PATH configuration.",
-        )
-
-    try:
-        proc = await asyncio.create_subprocess_exec(
-            bash_path, BACKUP_SCRIPT,
-            stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.PIPE,
-            env=env,
-            start_new_session=True,
-        )
-    except Exception as exc:
-        await loop.run_in_executor(None, _append_backup_log, f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] ERROR: Failed to launch backup script: {exc}")
-        await loop.run_in_executor(None, _write_backup_status, "FAILED")
-        raise HTTPException(status_code=500, detail="Failed to launch backup process.")
-
-    asyncio.create_task(_monitor_backup_subprocess(proc))
-    return {"ok": True, "status": "started", "target": selected_target}
-
-
-class BackupEjectRequest(BaseModel):
-    target: str = ""
-
-
-@app.post("/api/backup/eject")
-async def api_backup_eject(req: BackupEjectRequest | None = None, target: str = ""):
-    """Flush buffers, unmount, and power off an external USB backup drive."""
-    loop = asyncio.get_event_loop()
-    await loop.run_in_executor(None, _recover_stale_backup_status)
-    status = await loop.run_in_executor(None, _read_backup_status)
-    if status == "RUNNING" or await loop.run_in_executor(None, _is_backup_genuinely_running):
-        raise HTTPException(
-            status_code=409,
-            detail="Cannot eject the drive while a backup is running.",
-        )
-
-    effective_target = (req.target if req and req.target else target) or await loop.run_in_executor(None, _read_backup_target)
-    if not effective_target:
-        raise HTTPException(status_code=400, detail="No backup drive specified to eject.")
-
-    try:
-        return await loop.run_in_executor(
-            None,
-            lambda: _backup_ops.eject_external_drive(effective_target),
-        )
-    except _backup_ops.DriveEjectError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message)
+)
 
 
 # ── Feature Manager endpoints ─────────────────────────────────────
@@ -4783,643 +4351,33 @@ async def api_rebuild_status(offset: int = 0):
 
 # ── Domain endpoints ──────────────────────────────────────────────
 
-class DomainSetRequest(BaseModel):
-    domain_name: str
-    domain: str
-    ddns_url: str = ""
-
-
-_SAFE_NAME_RE = re.compile(r'^[a-zA-Z0-9_-]+$')
-
-
-def _ensure_domains_dir() -> None:
-    """Create DOMAINS_DIR if needed and ensure it is owned by caddy:root."""
-    os.makedirs(DOMAINS_DIR, exist_ok=True)
-    try:
-        pw = pwd.getpwnam("caddy")
-        os.chown(DOMAINS_DIR, pw.pw_uid, 0)
-    except KeyError:
-        pass
-
-
-def _chown_to_caddy(path: str) -> None:
-    """Set the owner of a file to caddy:root (best-effort)."""
-    # CodeQL path-injection: ensure path is inside DOMAINS_DIR or is NJALLA_SCRIPT
-    try:
-        base_dir = os.path.abspath(DOMAINS_DIR)
-        njalla_file = os.path.abspath(NJALLA_SCRIPT)
-        abs_path = os.path.abspath(path)
-        if abs_path != njalla_file and not abs_path.startswith(base_dir + os.sep):
-            return
-        pw = pwd.getpwnam("caddy")
-        os.chown(abs_path, pw.pw_uid, 0)
-    except (KeyError, ValueError, OSError):
-        pass
-
-
-def _validate_safe_name(name: str) -> bool:
-    """Return True if name contains only safe path characters (no separators)."""
-    return bool(name) and _SAFE_NAME_RE.match(name) is not None
-
-
-_NJALLA_HEADER_SENTINEL = "# SOVRAN_NJALLA_HEADER"
-
-# Import the migration regex from support_ops so there is a single canonical
-# definition used by both the production server and the test suite.
-_LEGACY_NJALLA_CURL_RE = _support_ops._LEGACY_NJALLA_CURL_RE
-
-
 def _migrate_legacy_njalla_script() -> None:
-    """Safely migrate legacy curl DDNS lines from ``njalla.sh`` to JSON store.
+    """Delegate legacy njalla.sh DDNS migration to routers.domains."""
+    _domains_migrate_legacy_njalla(audit_fn=_log_support_audit)
 
-    Reads ``njalla.sh`` without executing or sourcing it.  Parses only the
-    exact narrow curl-pattern lines (quoted or unquoted) written by old Hub
-    versions.  Delegates to ``support_ops.migrate_legacy_njalla_script`` so
-    tests can exercise the same code path.
 
-    After migration the script is archived with permissions 0o000 so it can
-    no longer be executed.  If persistence fails the script is left untouched.
-    """
-    _support_ops.migrate_legacy_njalla_script(
-        NJALLA_SCRIPT,
-        _validate_ddns_url,
-        _save_ddns_urls,
-        _load_ddns_urls,
-        audit_fn=_log_support_audit,
+app.include_router(
+    _domains_router.create_router(
+        trigger_hosts_update=_trigger_hosts_update,
+        get_cached_external_ip=lambda: _cached_external_ip,
+        resolve_all_addresses=_resolve_all_addresses,
+        is_loopback_address=_is_loopback_address,
     )
-
-
-def _load_ddns_urls() -> list[str]:
-    """Return the list of validated DDNS update URLs from the JSON store."""
-    try:
-        with open(NJALLA_DDNS_URLS_FILE, "r") as f:
-            data = json.load(f)
-        if isinstance(data, list):
-            return [u for u in data if isinstance(u, str)]
-    except (OSError, json.JSONDecodeError):
-        pass
-    return []
-
-
-def _save_ddns_urls(urls: list[str]) -> None:
-    """Persist the list of DDNS update URLs to the JSON store (atomic write)."""
-    njalla_dir = os.path.dirname(NJALLA_DDNS_URLS_FILE)
-    if njalla_dir:
-        os.makedirs(njalla_dir, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=njalla_dir, prefix=".ddns_urls_tmp")
-    try:
-        with os.fdopen(fd, "w") as f:
-            json.dump(urls, f)
-        os.replace(tmp, NJALLA_DDNS_URLS_FILE)
-    except Exception:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
-
-
-def _run_njalla_ddns() -> None:
-    """Ask the DDNS runner to update Njal.la right away (best-effort, non-blocking).
-
-    The runner (modules/core/njalla.nix -> ddns_update.py) is the only code that
-    talks to Njal.la. It validates every stored URL, calls it with "&auto" so
-    Njal.la uses the address the request came from, and records the address
-    Njal.la reports back for LiveKit and the Hub (EXTERNAL_IP_FILE).
-
-    Called when a domain/DDNS entry is saved and when a DDNS-backed feature is
-    enabled, so DNS is refreshed right away instead of waiting for the
-    15-minute timer tick.
-    """
-    if not _load_ddns_urls():
-        return
-    try:
-        subprocess.run(
-            ["systemctl", "start", "--no-block", "sovran-ddns-update.service"],
-            capture_output=True, timeout=10, check=False,
-        )
-    except Exception:
-        pass
-
-
-def _reload_caddy_for_domain_change() -> None:
-    """Regenerate Caddy's runtime Caddyfile and reload it (best-effort).
-
-    The Caddyfile is generated at runtime by caddy-generate-config.service
-    from /var/lib/domains/* (see modules/core/caddy.nix). The generator only
-    runs before caddy.service starts — nothing re-runs it while Caddy is up.
-    So when a domain is saved while Caddy is already running, the new virtual
-    host never gets seated: no proxying and no ACME certificate, and the
-    Hub's reachability check wrongly reports a "ports 80/443" error until
-    the next reboot or a rebuild that happens to start Caddy fresh. Restart
-    the generator, then reload Caddy so the change takes effect immediately.
-
-    Entirely skipped when Caddy is not active — e.g. the Node role before
-    its first domain-based service is enabled. In that case the rebuild
-    that enables the service starts caddy.service for the first time, which
-    runs the generator first (requiredBy caddy.service) and seats the
-    already-saved domain on its own.
-    """
-    try:
-        if sysctl.is_active(CADDY_UNIT) != "active":
-            return
-        sysctl.run_action("restart", CADDY_GENERATE_UNIT)
-        sysctl.run_action("reload", CADDY_UNIT)
-    except Exception:
-        pass
-
-
-# Hostname characters: letters, digits, hyphens only within labels; dots separate labels.
-# Each label must start and end with a letter or digit; no consecutive dots.
-_HOSTNAME_RE = re.compile(
-    r'^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$'
 )
-
-# Managed domain keys that produce Caddy virtual-host blocks (excluding sslemail)
-_MANAGED_DOMAIN_KEYS: frozenset[str] = frozenset([
-    "matrix", "nostr-rs-relay", "element-calling", "vaultwarden",
-    "btcpayserver", "nextcloud", "wordpress", "lightning",
-])
-
-# Any save involving lightning must be unique across all managed service domains.
-_LIGHTNING_DOMAIN_KEY = "lightning"
-
-
-def _normalize_hostname(raw: str) -> str:
-    """Trim, lowercase, and remove exactly one trailing dot."""
-    h = raw.strip().lower()
-    if h.endswith("."):
-        h = h[:-1]
-    return h
-
-
-def _validate_hostname(hostname: str) -> bool:
-    """Return True if hostname is a valid safe FQDN-style value."""
-    return bool(hostname) and _HOSTNAME_RE.match(hostname) is not None
-
-
-def _read_managed_domain(key: str) -> str | None:
-    """Read the stored hostname for a managed domain key, or None if absent/empty."""
-    try:
-        with open(os.path.join(DOMAINS_DIR, key), "r") as fh:
-            val = fh.read().strip()
-        return _normalize_hostname(val) if val else None
-    except OSError:
-        return None
-
-
-def _check_domain_conflict(domain_name: str, new_hostname: str) -> str | None:
-    """Return the conflicting managed key if new_hostname is already used by another key.
-
-    The uniqueness rule is applied symmetrically: if either the target key or the
-    conflicting candidate key is 'lightning', the check is enforced.
-    """
-    for key in _MANAGED_DOMAIN_KEYS:
-        if key == domain_name:
-            continue  # skip self; re-saving the same hostname is allowed
-        existing = _read_managed_domain(key)
-        if existing is None:
-            continue
-        if existing == new_hostname:
-            # Enforce when lightning is involved (either side)
-            if domain_name == _LIGHTNING_DOMAIN_KEY or key == _LIGHTNING_DOMAIN_KEY:
-                return key
-    return None
-
-
-@app.post("/api/domains/set")
-async def api_domains_set(req: DomainSetRequest):
-    """Save a domain and optionally register a DDNS URL."""
-    if not _validate_safe_name(req.domain_name):
-        raise HTTPException(status_code=400, detail="Invalid domain_name")
-
-    # Normalize and validate the submitted hostname before any mutation.
-    normalized = _normalize_hostname(req.domain)
-    if not _validate_hostname(normalized):
-        raise HTTPException(status_code=400, detail="Invalid hostname value")
-
-    # Reject duplicate managed-domain hostnames when lightning is involved.
-    if req.domain_name in _MANAGED_DOMAIN_KEYS:
-        conflicting_key = _check_domain_conflict(req.domain_name, normalized)
-        if conflicting_key is not None:
-            raise HTTPException(
-                status_code=409,
-                detail={
-                    "error": "domain_conflict",
-                    "conflicting_domain_key": conflicting_key,
-                    "message": (
-                        "Lightning Wallet Connections requires its own unique hostname. "
-                        "Choose a new subdomain such as lightning.yourdomain.com. "
-                        f"This hostname is already assigned to: {conflicting_key}."
-                    ),
-                },
-            )
-
-    _ensure_domains_dir()
-    # --- CodeQL path-injection fix ---
-    safe_name = os.path.basename(req.domain_name)
-    if safe_name != req.domain_name or not _validate_safe_name(safe_name):
-        raise HTTPException(status_code=400, detail="Invalid domain_name")
-
-    base_dir = os.path.abspath(DOMAINS_DIR)
-    domain_path = os.path.abspath(os.path.join(base_dir, safe_name))
-    if not domain_path.startswith(base_dir + os.sep):
-        raise HTTPException(status_code=400, detail="Invalid domain_name")
-
-    with open(domain_path, "w") as f:
-        f.write(normalized)
-    _chown_to_caddy(domain_path)
-
-    if req.ddns_url:
-        ddns_url = req.ddns_url.strip()
-        # Strip leading "curl " if user pasted the full command from Njalla's UI
-        if ddns_url.lower().startswith("curl "):
-            ddns_url = ddns_url[5:].strip()
-        # Strip surrounding quotes
-        if len(ddns_url) >= 2 and ddns_url[0] in ('"', "'") and ddns_url[-1] == ddns_url[0]:
-            ddns_url = ddns_url[1:-1]
-        # Keep Njal.la's "&auto": Njal.la then uses the address the request comes
-        # from, so nothing on this machine has to look the address up. Old
-        # "&a=${IP}" pastes and "&quiet" are normalised exactly as the runner does.
-        ddns_url = _normalise_ddns_url(ddns_url)
-        # Validate URL strictly — reject injection attempts before persisting.
-        try:
-            _validate_ddns_url(ddns_url)
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=f"Invalid DDNS URL: {exc}")
-        # Persist the URL in the JSON store (never in executable shell source)
-        existing_urls = list(dict.fromkeys(_normalise_ddns_url(u) for u in _load_ddns_urls()))
-        if ddns_url not in existing_urls:
-            existing_urls.append(ddns_url)
-        try:
-            _save_ddns_urls(existing_urls)
-        except OSError:
-            pass
-        # Run DDNS update immediately
-        _run_njalla_ddns()
-
-    # Regenerate the server-local /etc/hosts loopback entries so the newly
-    # saved domain is immediately reachable on this computer without NAT
-    # loopback support on the router.
-    if req.domain_name in _SERVICE_DOMAIN_KEYS:
-        _trigger_hosts_update()
-
-    # If Caddy is already running, regenerate its runtime Caddyfile and reload
-    # so the saved domain's virtual host is seated immediately. Without this,
-    # a domain added to an already-running Caddy never gets its site block
-    # (no proxying, no ACME cert) and the Hub's reachability check shows a
-    # misleading "ports 80/443" error until reboot. No-op when Caddy is
-    # inactive — e.g. Node role pre-enable, where the rebuild seats it anyway.
-    if req.domain_name in _SERVICE_DOMAIN_KEYS:
-        loop = asyncio.get_event_loop()
-        await loop.run_in_executor(None, _reload_caddy_for_domain_change)
-
-    return {"ok": True}
-
-
-class DomainSetEmailRequest(BaseModel):
-    email: str
-
-
-@app.post("/api/domains/set-email")
-async def api_domains_set_email(req: DomainSetEmailRequest):
-    """Save the SSL certificate email address."""
-    _ensure_domains_dir()
-    email_path = os.path.join(DOMAINS_DIR, "sslemail")
-    with open(email_path, "w") as f:
-        f.write(req.email.strip())
-    _chown_to_caddy(email_path)
-
-    # The ACME email lives in the Caddyfile's global block — regenerate and
-    # reload so a running Caddy picks it up (no-op when Caddy is inactive).
-    loop = asyncio.get_event_loop()
-    await loop.run_in_executor(None, _reload_caddy_for_domain_change)
-
-    return {"ok": True}
-
-
-@app.get("/api/domains/status")
-async def api_domains_status():
-    """Return the value of each known domain file (or null if missing)."""
-    known = [
-        "matrix", "nostr-rs-relay", "element-calling", "sslemail",
-        "vaultwarden", "btcpayserver", "nextcloud", "wordpress", "lightning",
-    ]
-    domains: dict[str, str | None] = {}
-    for name in known:
-        path = os.path.join(DOMAINS_DIR, name)
-        try:
-            with open(path, "r") as f:
-                domains[name] = f.read().strip()
-        except FileNotFoundError:
-            domains[name] = None
-    return {"domains": domains}
-
-
-class DomainCheckRequest(BaseModel):
-    domains: list[str]
-
-
-@app.post("/api/domains/check")
-async def api_domains_check(req: DomainCheckRequest):
-    """Check DNS resolution for each domain and verify it points to this server."""
-    loop = asyncio.get_event_loop()
-    external_ip = _cached_external_ip
-
-    def check_domain(domain: str) -> dict:
-        addrs = _resolve_all_addresses(domain)
-        if not addrs:
-            return {
-                "domain": domain, "status": "unresolvable",
-                "resolved_ip": None, "expected_ip": external_ip,
-            }
-        resolved_ip = addrs[0]
-        # Server-local /etc/hosts loopback override — report as such rather
-        # than as a DNS mismatch.  Public DNS cannot be verified from this
-        # computer when the override is active.
-        if all(_is_loopback_address(a) for a in addrs):
-            return {
-                "domain": domain, "status": "local_override",
-                "resolved_ip": resolved_ip, "expected_ip": external_ip,
-            }
-        if external_ip == "unavailable":
-            return {
-                "domain": domain, "status": "error",
-                "resolved_ip": resolved_ip, "expected_ip": external_ip,
-            }
-        if any(a == external_ip for a in addrs):
-            return {
-                "domain": domain, "status": "connected",
-                "resolved_ip": resolved_ip, "expected_ip": external_ip,
-            }
-        return {
-            "domain": domain, "status": "dns_mismatch",
-            "resolved_ip": resolved_ip, "expected_ip": external_ip,
-        }
-
-    check_results = await asyncio.gather(*[
-        loop.run_in_executor(None, check_domain, d) for d in req.domains
-    ])
-    return {"domains": list(check_results)}
 
 
 # ── Lightning Wallet Connections (NWC) endpoints ────────────────────────────
 app.include_router(_nwc_router.create_router(validate_domain=_validate_domain_value))
 
 
-@app.get("/api/security/banner-status")
-async def api_security_banner_status():
-    """Return whether the first-login security banner should be shown.
-
-    The banner is shown only when:
-    1. The machine has completed onboarding (ONBOARDING_FLAG exists).
-    2. The banner has not been dismissed yet (SECURITY_BANNER_DISMISSED_FLAG absent).
-
-    Legacy machines (no ONBOARDING_FLAG) will never see the banner.
-    """
-    onboarded = os.path.isfile(ONBOARDING_FLAG)
-    dismissed = os.path.isfile(SECURITY_BANNER_DISMISSED_FLAG)
-    return {"show": onboarded and not dismissed}
-
-
-@app.post("/api/security/banner-dismiss")
-async def api_security_banner_dismiss():
-    """Mark the first-login security banner as dismissed."""
-    try:
-        os.makedirs(os.path.dirname(SECURITY_BANNER_DISMISSED_FLAG), exist_ok=True)
-        open(SECURITY_BANNER_DISMISSED_FLAG, "w").close()
-    except OSError as exc:
-        raise HTTPException(status_code=500, detail=f"Could not write dismiss flag: {exc}")
-    return {"ok": True}
-
-
-@app.post("/api/security/reset")
-async def api_security_reset():
-    """Perform a full security reset.
-
-    Wipes secrets, LND wallet, SSH keys, drops databases, removes app configs,
-    clears Vaultwarden data, removes the onboarding-complete flag so onboarding
-    re-runs.  Generates a new diceware password for the 'free' and 'root' users,
-    deletes the GNOME Keyring so a fresh one is created on next GDM login, and
-    returns the new password to the caller.  Does NOT reboot — the caller must
-    trigger a separate POST /api/reboot after showing the password to the user.
-    """
-    wipe_paths = [
-        "/var/lib/secrets",
-        "/var/lib/sovran",
-        "/root/.ssh",
-        "/home/free/.ssh",
-        "/var/lib/lnd",
-        "/var/lib/vaultwarden",
-        "/etc/nix-bitcoin-secrets",
-        "/home/free/.local/share/Bisq",
-        "/home/free/.bisq",
-    ]
-
-    errors: list[str] = []
-
-    # Wipe filesystem paths
-    for path in wipe_paths:
-        if os.path.exists(path):
-            try:
-                import shutil as _shutil
-                _shutil.rmtree(path, ignore_errors=True)
-            except Exception as exc:
-                logger.warning("Failed to wipe path %s: %s", path, exc)
-                errors.append("wipe_path_failed")
-
-    # Drop PostgreSQL databases (matrix-synapse, nextcloud, etc.)
-    try:
-        result = subprocess.run(
-            ["sudo", "-u", "postgres", "psql", "-c",
-             "SELECT datname FROM pg_database WHERE datistemplate = false AND datname NOT IN ('postgres')"],
-            capture_output=True, text=True, timeout=30,
-        )
-        if result.returncode == 0:
-            for line in result.stdout.splitlines():
-                dbname = line.strip()
-                if dbname and not dbname.startswith("-") and dbname != "datname":
-                    subprocess.run(
-                        ["sudo", "-u", "postgres", "dropdb", "--if-exists", dbname],
-                        capture_output=True, text=True, timeout=30,
-                    )
-    except Exception as exc:
-        logger.warning("Postgres wipe failed: %s", exc)
-        errors.append("postgres_wipe_failed")
-
-    # Drop MariaDB databases
-    try:
-        result = subprocess.run(
-            ["mysql", "-u", "root", "-e",
-             "SHOW DATABASES"],
-            capture_output=True, text=True, timeout=30,
-        )
-        if result.returncode == 0:
-            skip = {"Database", "information_schema", "performance_schema", "mysql", "sys"}
-            for line in result.stdout.splitlines():
-                dbname = line.strip()
-                if dbname and dbname not in skip:
-                    subprocess.run(
-                        ["mysql", "-u", "root", "-e", f"DROP DATABASE IF EXISTS `{dbname}`"],
-                        capture_output=True, text=True, timeout=30,
-                    )
-    except Exception as exc:
-        logger.warning("MariaDB wipe failed: %s", exc)
-        errors.append("mariadb_wipe_failed")
-
-    # Generate new diceware passwords
-    new_free_password = _generate_diceware_password()
-    new_root_password = _generate_diceware_password()
-
-    # Set the new passwords (shadow first, then the plaintext display copies the
-    # credentials view shows). No keyring handling: the login keyring is
-    # password-independent and does not need re-keying or wiping.
-    for setter, pw, tag in ((sp.set_free_password, new_free_password, "free"),
-                            (sp.set_root_password, new_root_password, "root")):
-        try:
-            setter(pw)
-        except Exception as exc:
-            logger.warning("security reset: set %s password failed: %s", tag, exc)
-            errors.append(f"set_{tag}_password_failed")
-
-    # The user performed a full security reset — the banner's purpose is served.
-    try:
-        os.makedirs(os.path.dirname(SECURITY_BANNER_DISMISSED_FLAG), exist_ok=True)
-        with open(SECURITY_BANNER_DISMISSED_FLAG, "w"):
-            pass
-    except OSError:
-        pass  # Non-fatal
-
-    return {"ok": True, "new_password": new_free_password, "new_root_password": new_root_password, "errors": errors}
-
-
-@app.post("/api/security/verify-integrity")
-async def api_security_verify_integrity():
-    """Verify system integrity using NixOS reproducibility features.
-
-    Reads /etc/nixos/flake.lock for the current commit hash, runs
-    `nix store verify --all` to check binary integrity, and compares the
-    current running system to what the flake says it should be.
-    """
-    import json as _json
-
-    # ── 1. Read flake commit ──────────────────────────────────────
-    flake_commit = ""
-    repo_url = ""
-    try:
-        with open("/etc/nixos/flake.lock", "r") as f:
-            lock_data = _json.load(f)
-        # The root node's inputs → find the first locked input with a rev
-        nodes = lock_data.get("nodes", {})
-        root_inputs = nodes.get("root", {}).get("inputs", {})
-        for input_name in root_inputs.values():
-            node_name = input_name if isinstance(input_name, str) else (input_name[0] if input_name else "")
-            node = nodes.get(node_name, {})
-            locked = node.get("locked", {})
-            if locked.get("rev"):
-                flake_commit = locked["rev"]
-                # Build repo URL from locked info if available
-                owner = locked.get("owner", "")
-                repo = locked.get("repo", "")
-                if owner and repo:
-                    repo_url = f"https://github.com/{owner}/{repo}/commit/{flake_commit}"
-                break
-    except Exception:
-        pass
-
-    # ── 2. Verify Nix store ───────────────────────────────────────
-    store_verified = False
-    store_errors: list[str] = []
-    try:
-        result = subprocess.run(
-            ["/run/current-system/sw/bin/nix", "store", "verify", "--all", "--no-trust"],
-            capture_output=True, text=True, timeout=300,
-        )
-        combined = (result.stdout + result.stderr).strip()
-        if result.returncode == 0:
-            store_verified = True
-        else:
-            store_errors = [line for line in combined.splitlines() if line.strip()]
-    except subprocess.TimeoutExpired:
-        store_errors = ["Verification timed out after 5 minutes."]
-    except Exception as exc:
-        logger.warning("Nix store verification failed: %s", exc)
-        store_errors = ["Verification failed unexpectedly."]
-
-    # ── 3. Compare running system to flake build ──────────────────
-    system_matches = False
-    current_system_path = ""
-    expected_system_path = ""
-    try:
-        current_system_path = os.path.realpath("/run/current-system")
-        # Use a temp directory so the ./result symlink doesn't pollute anything
-        tmpdir = tempfile.mkdtemp(prefix="sovran-verify-")
-        try:
-            result_link = os.path.join(tmpdir, "result")
-            result = subprocess.run(
-                ["/run/current-system/sw/bin/nix", "build",
-                 "/etc/nixos#nixosConfigurations.nixos.config.system.build.toplevel",
-                 "--out-link", result_link],
-                capture_output=True, text=True, timeout=600,
-                cwd=tmpdir,
-            )
-            if result.returncode == 0:
-                if os.path.islink(result_link):
-                    expected_system_path = os.path.realpath(result_link)
-                    system_matches = (current_system_path == expected_system_path)
-                else:
-                    expected_system_path = "Build succeeded but no result symlink found"
-            else:
-                # Surface the error so the UI can show what went wrong
-                logger.warning("System verification build failed: %s", (result.stderr or result.stdout).strip()[:500])
-                expected_system_path = "Build failed"
-        finally:
-            shutil.rmtree(tmpdir, ignore_errors=True)
-    except subprocess.TimeoutExpired:
-        expected_system_path = "Build timed out"
-    except Exception as exc:
-        logger.warning("System verification failed: %s", exc)
-        expected_system_path = "Verification failed"
-
-    return {
-        "flake_commit": flake_commit,
-        "repo_url": repo_url,
-        "store_verified": store_verified,
-        "store_errors": store_errors,
-        "system_matches": system_matches,
-        "current_system_path": current_system_path,
-        "expected_system_path": expected_system_path,
-    }
-
-
-# ── System password change ────────────────────────────────────────
-
-
-class ChangePasswordRequest(BaseModel):
-    current_password: str
-    new_password: str
-    confirm_password: str
-
-
-@app.post("/api/change-password")
-async def api_change_password(req: ChangePasswordRequest):
-    """Change the system 'free' user password (also the Hub login password).
-
-    Updates /etc/shadow via system_password.set_free_password, which also keeps
-    the /var/lib/secrets/free-password display copy in sync."""
-    if not sp.verify_system_password(req.current_password):
-        raise HTTPException(status_code=403, detail="Current password is incorrect.")
-    if not req.new_password:
-        raise HTTPException(status_code=400, detail="New password must not be empty.")
-    if req.new_password != req.confirm_password:
-        raise HTTPException(status_code=400, detail="Passwords do not match.")
-    if len(req.new_password) < 8:
-        raise HTTPException(status_code=400, detail="Password must be at least 8 characters long.")
-    try:
-        await asyncio.get_event_loop().run_in_executor(None, sp.set_free_password, req.new_password)
-    except subprocess.CalledProcessError as exc:
-        raise HTTPException(status_code=500, detail=(exc.stderr or "chpasswd failed").strip())
-    return {"ok": True}
+# ── Security & System Password endpoints ──────────────────────────
+app.include_router(
+    _security_router.create_router(
+        onboarding_flag=ONBOARDING_FLAG,
+        security_banner_dismissed_flag=SECURITY_BANNER_DISMISSED_FLAG,
+        generate_diceware_password=_generate_diceware_password,
+    )
+)
 
 
 # ── Timezone / Locale & Matrix endpoints ──────────────────────────

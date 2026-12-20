@@ -622,8 +622,10 @@ class TestHubWiringAndFrontendInvariants(unittest.TestCase):
 
     def test_server_wires_eject_endpoint_recovery_and_reboot_guard(self):
         server = _read("app", "sovran_systemsos_web", "server.py")
-        self.assertIn('@app.post("/api/backup/eject")', server)
-        self.assertIn("async def api_backup_eject", server)
+        backups_router = _read("app", "sovran_systemsos_web", "routers", "backups.py")
+        self.assertIn('@router.post("/api/backup/eject")', backups_router)
+        self.assertIn("async def api_backup_eject", backups_router)
+        self.assertIn("_backups_router.create_router", server)
         self.assertIn("_recover_stale_backup_status", server)
 
         reboot_start = server.index("async def api_reboot")
