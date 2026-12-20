@@ -19,7 +19,7 @@
 [Discussions](https://github.com/sovransystems/SovranOS/discussions) ·
 [Build from Source](#build-from-source)
 
-<img src="assets/sovran-hub-screenshot.webp" alt="The Sovran Hub — manage your Bitcoin node and self-hosted services from one screen" width="800" />
+<img src="assets/sovran-hub-screenshot.webp" alt="SovranOS Hub — manage your Bitcoin node and self-hosted services from one screen" width="800" />
 
 *Declarative NixOS infrastructure under the hood. One browser dashboard on top.*
 
@@ -35,7 +35,7 @@
 - [Why SovranOS?](#why-sovranos)
 - [Choose Your Role](#choose-your-role)
 - [What Is Included](#what-is-included)
-- [The Hub](#the-hub)
+- [SovranOS Hub](#sovranos-hub)
 - [Install SovranOS](#install-sovranos)
 - [For Developers & NixOS Users](#for-developers--nixos-users)
 - [Security & Threat Model](#security--threat-model)
@@ -107,7 +107,7 @@ Enabling public services in **Server + Desktop** (or enabling *Put BTCPay Server
 <details>
 <summary><strong>How Dynamic DNS & certificates work under the hood</strong></summary>
 
-- Create a Dynamic DNS record at Njal.la and paste its `njal.la` update URL into The Hub.
+- Create a Dynamic DNS record at Njal.la and paste its `njal.la` update URL into SovranOS Hub.
 - `sovran-ddns-update` updates the record on save, 2 minutes after boot, and every 15 minutes (`modules/core/njalla.nix`).
 - When a domain-backed service is enabled, the firewall opens TCP/UDP 80 and 443 so Caddy can obtain public TLS certificates (`modules/core/caddy.nix`).
 
@@ -126,9 +126,9 @@ Enabling public services in **Server + Desktop** (or enabling *Put BTCPay Server
 
 ---
 
-## The Hub
+## SovranOS Hub
 
-The **Sovran Hub** is the built-in control panel — available as a local desktop app and, on **Node** and **Server + Desktop**, from any browser on your local network at `http://sovransystemsos.local:8937` (login-protected and restricted to local/LAN addresses).
+**SovranOS Hub** is the built-in control panel — available as a local desktop app and, on **Node** and **Server + Desktop**, from any browser on your local network at `http://sovransystemsos.local:8937` (login-protected and restricted to local/LAN addresses).
 
 - Start, stop, and inspect Bitcoin, Lightning, and self-hosted services
 - Toggle features, configure domains/credentials, and connect mobile wallets via QR
@@ -149,11 +149,18 @@ The **Sovran Hub** is the built-in control panel — available as a local deskto
    - [Sovran_SystemsOS-1.2.9.iso.sha256](https://downloads.sovransystems.com/Sovran_SystemsOS-1.2.9.iso.sha256)
 3. **Verify your download before flashing** (never skip this step):
    ```bash
-   # Linux
+   # 1. Import the Sovran Systems release signing key (one time)
+   #    Fingerprint: B5BD 1140 B813 8FD3 1665 1AB9 E60B 3271 63B3 9619
+   curl -fsSL https://raw.githubusercontent.com/sovransystems/SovranOS/main/KEYS.asc | gpg --import
+
+   # 2. Verify the GPG signature on the checksum file (from the GitHub Release)
+   gpg --verify Sovran_SystemsOS-1.2.9.iso.sha256.asc Sovran_SystemsOS-1.2.9.iso.sha256
+
+   # 3. Verify the ISO matches the signed checksum
    sha256sum --check Sovran_SystemsOS-1.2.9.iso.sha256
    # Expected: Sovran_SystemsOS-1.2.9.iso: OK
    ```
-   *(GPG release signing instructions and verification commands are documented in [`docs/RELEASE-SIGNING.md`](docs/RELEASE-SIGNING.md).)*
+   *(Full release signing & key verification details live in [`docs/RELEASE-SIGNING.md`](docs/RELEASE-SIGNING.md) and [`KEYS.asc`](KEYS.asc).)*
 4. **Flash to USB** using [Balena Etcher](https://etcher.balena.io) or `dd` (this erases the USB drive).
 5. **Boot from USB** via your machine's boot menu (`F12`, `F11`, `F10`, `Esc`, or `Delete`) and follow the graphical installer.
 
@@ -185,7 +192,7 @@ Compare the output hash against the contents of `Sovran_SystemsOS-1.2.9.iso.sha2
 <summary><strong>Troubleshooting local Hub access & community help</strong></summary>
 
 If `http://sovransystemsos.local:8937` does not open from another device on your LAN:
-1. Confirm you installed **Node** or **Server + Desktop** (Desktop does not expose The Hub on the LAN).
+1. Confirm you installed **Node** or **Server + Desktop** (Desktop does not expose SovranOS Hub on the LAN).
 2. Wait 2–3 minutes after first boot and include `:8937` in the URL.
 3. Confirm both devices are on the same LAN (not guest Wi-Fi) and temporarily pause any client-side VPN.
 
@@ -197,7 +204,7 @@ Need help? Ask in **[GitHub Discussions](https://github.com/sovransystems/Sovran
 
 ## For Developers & NixOS Users
 
-SovranOS is a pure Nix flake combining NixOS, our standalone [`Sovran_Bitcoin`](https://github.com/sovransystems/Sovran_Bitcoin) flake input (bridged via `modules/sovran-bitcoin-integration.nix`), desktop Bitcoin clients from [`btc-clients-nix`](https://github.com/emmanuelrosa/btc-clients-nix), and the Python/FastAPI + vanilla JS Sovran Hub (`app/`).
+SovranOS is a pure Nix flake combining NixOS, our standalone [`Sovran_Bitcoin`](https://github.com/sovransystems/Sovran_Bitcoin) flake input (bridged via `modules/sovran-bitcoin-integration.nix`), desktop Bitcoin clients from [`btc-clients-nix`](https://github.com/emmanuelrosa/btc-clients-nix), and the Python/FastAPI + vanilla JS SovranOS Hub (`app/`).
 
 ### Build from source
 
@@ -244,9 +251,9 @@ PostgreSQL major-version upgrades run automatically via a PostgreSQL pre-start g
 | `modules/core/` | Roles, Hub service, Caddy, DDNS, desktop wiring, support, remote deploy |
 | `modules/sovran-bitcoin-integration.nix` | OS-specific overrides for the `Sovran_Bitcoin` flake input |
 | `modules/*.nix` | Self-hosted services (Synapse, LiveKit, nostr-rs-relay, Nextcloud, Vaultwarden, WordPress), wallet autoconnect, RDP, SSH, Mullvad |
-| `app/` | Sovran Hub FastAPI backend, backup scripts, templates, and web UI |
+| `app/` | SovranOS Hub FastAPI backend (`routers/`), backup scripts, templates, and web UI |
 | `iso/` | Graphical & headless installers and live ISO configuration |
-| `scripts/` · `tests/` | Release/signing/CDN automation and 430+ automated regression & security tests |
+| `scripts/` · `tests/` | Release/signing/CDN automation and 470+ automated regression & security tests |
 | `custom.template.nix` | Template for per-machine `/etc/nixos/custom.nix` overrides |
 
 ---

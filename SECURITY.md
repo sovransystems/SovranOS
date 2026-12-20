@@ -27,23 +27,23 @@ time for a fix and coordinated disclosure.
 
 ### Local-first operation
 
-The Hub and core data run on operator-owned hardware. The Hub is for a trusted
-local network and must not be port-forwarded to the internet. It uses HTTP, so
-authentication does not encrypt local network traffic.
+SovranOS Hub and core data run on operator-owned hardware. SovranOS Hub is for a
+trusted local network and must not be port-forwarded to the internet. It uses
+HTTP, so authentication does not encrypt local network traffic.
 
-The Hub is served on port 8937 and is not fronted by Caddy. Server + Desktop and
-Bitcoin Node Only open that port in the firewall, so local devices reach the Hub
-at `http://sovransystemsos.local:8937`. On Desktop Only the Hub is not published
-at all: reachable only from the machine itself, on localhost, and the role
-opens no TCP port in the firewall by default (UDP 5353 for mDNS only).
-`sovran_systemsOS.hub.directPort = true` in `custom.nix` opens port 8937 if you
-want to reach a Desktop Only Hub from another device.
+SovranOS Hub is served on port 8937 and is not fronted by Caddy. Server + Desktop
+and Bitcoin Node Only open that port in the firewall, so local devices reach
+SovranOS Hub at `http://sovransystemsos.local:8937`. On Desktop Only, SovranOS Hub
+is not published at all: reachable only from the machine itself, on localhost,
+and the role opens no TCP port in the firewall by default (UDP 5353 for mDNS
+only). `sovran_systemsOS.hub.directPort = true` in `custom.nix` opens port 8937
+if you want to reach a Desktop Only SovranOS Hub from another device.
 
-The Hub checks every client before showing a login page. It runs as root, so it
-answers only loopback, private, VPN and link-local addresses and turns everyone
-else away. The check goes by the address a connection comes from, so it is a
-second lock and not a reason to forward port 8937: don't. Addresses outside the
-local ranges go in `sovran_systemsOS.hub.extraLanNetworks` in `custom.nix`;
+SovranOS Hub checks every client before showing a login page. It runs as root,
+so it answers only loopback, private, VPN and link-local addresses and turns
+everyone else away. The check goes by the address a connection comes from, so it
+is a second lock and not a reason to forward port 8937: don't. Addresses outside
+the local ranges go in `sovran_systemsOS.hub.extraLanNetworks` in `custom.nix`;
 `sovran_systemsOS.hub.lanOnly = false` turns the check off.
 
 ### Public services and your home IP address
@@ -76,9 +76,15 @@ consumed as a flake input and bridged by
 Builds still depend on pinned Nixpkgs and other inputs, upstream source
 archives, and any configured binary cache.
 
-The Hub integrity check verifies Nix store contents against a build from local
-`/etc/nixos`. It does not authenticate the release publisher or protect against
-an attacker who already controls root.
+Official release checksums (`.iso.sha256`) are GPG-signed with the published
+release signing key in [`KEYS.asc`](KEYS.asc) (Ed25519 fingerprint
+`B5BD 1140 B813 8FD3 1665 1AB9 E60B 3271 63B3 9619`, also published on
+`keys.openpgp.org`). See [`docs/RELEASE-SIGNING.md`](docs/RELEASE-SIGNING.md)
+for verification commands.
+
+SovranOS Hub's integrity check verifies Nix store contents against a build from
+local `/etc/nixos`. It does not authenticate the release publisher or protect
+against an attacker who already controls root.
 
 ### Access and service isolation
 
@@ -92,13 +98,13 @@ an attacker who already controls root.
 
 SSH Remote Access is the only supported administrative port that faces the
 network, and it is off by default. Enabling it listens on all interfaces and
-opens TCP port 22; the Hub then asks you to forward port 22, which puts SSH on
-the public internet. Key authentication only. Turn it off when you are done.
+opens TCP port 22; SovranOS Hub then asks you to forward port 22, which puts SSH
+on the public internet. Key authentication only. Turn it off when you are done.
 
 Desktop Only ships **no SSH at all**: no `sshd` daemon (not even loopback),
-no factory SSH key or passphrase, no SSH Passphrase credential, no Hub SSH
-Remote Access feature, and remote deploy mode is rejected on that role. The
-Hub hides the toggle, rejects toggle requests, and strips any stale
+no factory SSH key or passphrase, no SSH Passphrase credential, no SovranOS Hub
+SSH Remote Access feature, and remote deploy mode is rejected on that role.
+SovranOS Hub hides the toggle, rejects toggle requests, and strips any stale
 `features.sshd` override from `custom.nix` at startup. Server + Desktop and
 Bitcoin Node keep a loopback-only sshd for local administration plus the
 optional SSH Remote Access feature.
@@ -128,14 +134,14 @@ Two behaviours are the app's own, and worth knowing before you connect:
   NixOS service turns on systemd-resolved and points NetworkManager at it.
 
 Neither is set or restricted here; both are visible and changeable in the app.
-The firewall rules, the Hub's exposure checks, the Bitcoin stack and Tor are
-untouched by this module.
+The firewall rules, SovranOS Hub's exposure checks, the Bitcoin stack and Tor
+are untouched by this module.
 
 ### Restricted support access
 
-Tech Support runs over SSH, and the Hub refuses to start a session until SSH
-Remote Access is enabled (see above). Support uses a per-session SSH key on the
-non-root `sovran-support` account.
+Tech Support runs over SSH, and SovranOS Hub refuses to start a session until
+SSH Remote Access is enabled (see above). Support uses a per-session SSH key on
+the non-root `sovran-support` account.
 
 Tech Support does not exist on Desktop Only: no tile, no window, no support
 endpoints and no `sovran-support` account. It is available on Server + Desktop
@@ -151,7 +157,7 @@ local audit log, not a cryptographically tamper-evident record.
 
 ## Out of scope
 
-Sovran_SystemsOS cannot protect against:
+SovranOS cannot protect against:
 
 - Compromised root or administrator credentials
 - Stolen recovery words, private keys, or backups

@@ -1,10 +1,10 @@
-# Contributing to Sovran Systems OS
+# Contributing to SovranOS
 
-First off, thank you for considering contributing to Sovran_SystemsOS! 🎉
+First off, thank you for considering contributing to SovranOS! 🎉
 
 ## Development and Release Repositories
 
-The GitHub repository is the primary location for Sovran_SystemsOS development
+The GitHub repository is the primary location for SovranOS development
 and collaboration and serves as the project's connection to the GitHub
 ecosystem. Most work is contributed through feature branches and pull requests
 that target GitHub `main`. Development may also begin in a local branch or on
@@ -15,7 +15,7 @@ GitHub `main` and Gitea `staging-dev` are kept synchronized as the active
 development line, although one may briefly lead the other while changes are
 being integrated. The canonical, release-ready code is maintained on Gitea's
 [`stable` branch](https://git.sovransystems.com/Sovran_Systems/Sovran_SystemsOS/src/branch/stable),
-in keeping with the self-sovereignty ethos of Sovran_SystemsOS.
+in keeping with the self-sovereignty ethos of SovranOS.
 
 The workflow is:
 
@@ -25,12 +25,12 @@ The workflow is:
 2. Work may also originate locally or on Gitea `staging-dev`. Accepted changes
    are synchronized between GitHub `main` and Gitea `staging-dev`.
 3. When changes are complete and tested, they are promoted to Gitea `stable`,
-   which is the code used by released Sovran_SystemsOS builds.
+   which is the code used by released SovranOS builds.
 
 Please note: GitHub `main` and Gitea `staging-dev` may contain new features and
 code not yet in `stable`, and that code may not be fully tested.
 
-Moreover, Sovran_SystemsOS has been improved with the help of AI. We have used Copilot and Arena.ai to work through significant coding challenges and troubleshooting hurdles. We will continue to use AI to help keep Sovran_SystemsOS stable and maintained.
+Moreover, SovranOS has been improved with the help of AI. We have used Copilot and Arena.ai to work through significant coding challenges and troubleshooting hurdles. We will continue to use AI to help keep SovranOS stable and maintained.
 
 ## How Can I Contribute?
 
@@ -52,8 +52,8 @@ Click the "Fork" button at the top right of the GitHub repository.
 
 #### 2. Clone Your Fork
 ```bash
-git clone https://github.com/YOUR_USERNAME/Sovran_SystemsOS.git
-cd Sovran_SystemsOS
+git clone https://github.com/YOUR_USERNAME/SovranOS.git
+cd SovranOS
 ```
 
 #### 3. Create a Feature Branch

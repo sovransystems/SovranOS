@@ -8,7 +8,7 @@ cluster**, not just one application.
 ## Normal automatic path
 
 Users do **not** need to run `initdb`, `pg_upgrade`, or other database migration
-commands. When a Sovran_SystemsOS update changes the configured PostgreSQL major,
+commands. When a SovranOS update changes the configured PostgreSQL major,
 a pre-start gate inside `postgresql.service` runs before NixOS's ordinary
 initialization code can create or start the target cluster. On an in-place
 switch, systemd first stops the old PostgreSQL service; the gate then migrates
@@ -92,7 +92,7 @@ run manual commands while `postgresql.service` is starting or running. Prefer
 booting the previous system generation first; keep the source cluster untouched.
 
 1. **Back up the database and test that the backup is restorable.** Prefer the
-   Sovran Hub full backup (which creates a PostgreSQL logical dump) or another
+   SovranOS Hub full backup (which creates a PostgreSQL logical dump) or another
    PostgreSQL-aware backup stored off the system disk. A live `rsnapshot`/`rsync`
    copy of `/var/lib/postgresql` alone is not a substitute for a database-aware
    backup.
