@@ -174,13 +174,24 @@ class TestMountedRoutesInventory(unittest.TestCase):
         self.assertEqual(inline_routes, [], f"Inline routes left in server.py: {inline_routes}")
 
     def test_hub_templates_use_sovranos_branding(self):
-        """Hub HTML templates should present SovranOS branding cleanly."""
+        """Desktop launcher & Hub HTML templates must consistently use SovranOS Hub."""
         templates_dir = os.path.join(_APP_DIR, "sovran_systemsos_web", "templates")
         for filename in ("index.html", "login.html", "onboarding.html"):
             with open(os.path.join(templates_dir, filename), encoding="utf-8") as fh:
                 content = fh.read()
             self.assertNotIn("Sovran_SystemsOS", content, f"Legacy brand string found in {filename}")
+            self.assertNotIn("The Hub", content, f"Inconsistent 'The Hub' label found in {filename}")
+            self.assertNotIn("The <em>Hub</em>", content, f"Inconsistent 'The Hub' title found in {filename}")
             self.assertIn("SovranOS", content, f"Expected SovranOS branding in {filename}")
+
+        hub_nix = os.path.normpath(
+            os.path.join(_APP_DIR, "..", "modules", "core", "sovran-hub.nix")
+        )
+        with open(hub_nix, encoding="utf-8") as fh:
+            nix_src = fh.read()
+        self.assertIn("Name=SovranOS Hub\n", nix_src)
+        self.assertIn("Comment=Open SovranOS Hub dashboard\n", nix_src)
+        self.assertIn("Name=SovranOS Hub Auto-Launch\n", nix_src)
 
     def test_extracted_routes_remain_auth_protected_on_server_app(self):
         """Auth middleware on server.app must still guard every mounted router."""

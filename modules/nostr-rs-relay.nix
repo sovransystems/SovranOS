@@ -49,7 +49,7 @@ lib.mkIf config.sovran_systemsOS.features.nostr-rs-relay {
     settings = {
       info = {
         name = "Sovran Systems Nostr Relay";
-        description = "Personal NOSTR relay running on Sovran_SystemsOS";
+        description = "Personal NOSTR relay running on SovranOS";
         # info.pubkey is the operator's hex pubkey (NIP-11); advertised only
         # when one is configured.
       } // lib.optionalAttrs pubkeySet { pubkey = pubkey; };

@@ -1294,8 +1294,8 @@ function openSystemChangePasswordModal(unit, name, icon) {
   if (!$credsBody) return;
   $credsBody.innerHTML =
     '<div class="sys-chpw-header">' +
-      '<div class="sys-chpw-title">🔑 Change Free Account &amp; Hub Login Password</div>' +
-      '<div class="sys-chpw-desc">This updates the password for the <strong>free</strong> user account. <strong>This is also your Sovran Hub login password</strong> — both will change.</div>' +
+      '<div class="sys-chpw-title">🔑 Change Free Account &amp; SovranOS Hub Password</div>' +
+      '<div class="sys-chpw-desc">This updates the password for the <strong>free</strong> user account. <strong>This is also your SovranOS Hub login password</strong> — both will change.</div>' +
     '</div>' +
     '<div class="matrix-form-group"><label class="matrix-form-label" for="sys-chpw-current">Current Password</label>' +
     '<div class="pw-input-wrap">' +

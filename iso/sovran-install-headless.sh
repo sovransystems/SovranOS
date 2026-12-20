@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# sovran-install-headless.sh — Non-interactive remote installer for Sovran_SystemsOS
+# sovran-install-headless.sh — Non-interactive remote installer for SovranOS
 
 usage() {
     cat <<'USAGE'
@@ -355,7 +355,7 @@ nixos-install \
     --impure
 
 log "=== Installation complete! ==="
-log "You can now reboot into Sovran_SystemsOS."
+log "You can now reboot into SovranOS."
 [[ -n "$DEPLOY_KEY" ]] && \
     log "After reboot, the machine will be accessible via SSH on port 22 (deploy key provided)."
 [[ -n "$HEADSCALE_SERVER" ]] && \

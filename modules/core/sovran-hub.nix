@@ -240,7 +240,7 @@ let
     exec > >(tee -a "$LOG") 2>&1
 
     echo "══════════════════════════════════════════════════"
-    echo "  Sovran_SystemsOS Update — $(date)"
+    echo "  SovranOS Update — $(date)"
     echo "══════════════════════════════════════════════════"
     echo ""
 
@@ -349,7 +349,7 @@ let
     exec > >(tee -a "$LOG") 2>&1
 
     echo "══════════════════════════════════════════════════"
-    echo "  Sovran_SystemsOS Rebuild — $(date)"
+    echo "  SovranOS Rebuild — $(date)"
     echo "══════════════════════════════════════════════════"
     echo ""
 
@@ -499,8 +499,8 @@ let
       cat > $out/share/applications/sovran-hub.desktop <<DESKTOP
 [Desktop Entry]
 Type=Application
-Name=Sovran Hub
-Comment=Open Sovran_SystemsOS Hub dashboard
+Name=SovranOS Hub
+Comment=Open SovranOS Hub dashboard
 Exec=${hub-brave-wrapper}
 Icon=sovran-hub
 Terminal=false
@@ -545,7 +545,7 @@ LAUNCHER
     '';
 
     meta = {
-      description = "Sovran_SystemsOS Hub — web-based systemd service manager";
+      description = "SovranOS Hub — web-based systemd service manager";
       mainProgram = "sovran-hub-web";
     };
   };
@@ -576,7 +576,7 @@ in
     ];
 
     systemd.services.sovran-hub-web = {
-      description = "Sovran_SystemsOS Hub Web Interface";
+      description = "SovranOS Hub Web Interface";
       wantedBy    = [ "multi-user.target" ];
       after       = [ "network.target" ];
       conflicts   = [ "sovran-hub-reboot.service" ];
@@ -617,7 +617,7 @@ in
     };
 
     systemd.services.sovran-hub-backup = {
-      description      = "Sovran_SystemsOS Manual External Backup";
+      description      = "SovranOS Manual External Backup";
       conflicts        = [ "sovran-hub-reboot.service" ];
       restartIfChanged = false;   # Don't let nixos-rebuild kill an in-flight backup
       stopIfChanged    = false;   # Don't stop it during activation either
@@ -646,7 +646,7 @@ in
     };
 
     systemd.services.sovran-hub-update = {
-      description = "Sovran_SystemsOS System Update";
+      description = "SovranOS System Update";
       restartIfChanged = false;   # Don't let nixos-rebuild kill an in-flight update
       stopIfChanged    = false;   # Don't stop it during activation either
       serviceConfig = {
@@ -656,7 +656,7 @@ in
     };
 
     systemd.services.sovran-hub-rebuild = {
-      description = "Sovran_SystemsOS System Rebuild";
+      description = "SovranOS System Rebuild";
       restartIfChanged = false;   # Don't let nixos-rebuild kill an in-flight rebuild
       stopIfChanged    = false;   # Don't stop it during activation either
       serviceConfig = {
@@ -666,7 +666,7 @@ in
     };
 
     systemd.services.sovran-hub-reboot = {
-      description = "Sovran_SystemsOS System Reboot";
+      description = "SovranOS System Reboot";
       serviceConfig = {
         Type      = "oneshot";
         ExecStart = "/run/current-system/sw/bin/systemctl --force reboot";
@@ -688,7 +688,7 @@ in
     environment.etc."xdg/autostart/sovran-hub-autolaunch.desktop".text = ''
 [Desktop Entry]
 Type=Application
-Name=Sovran Hub Auto-Launch
+Name=SovranOS Hub Auto-Launch
 Exec=${hub-autolaunch-script}
 Terminal=false
 X-GNOME-Autostart-enabled=true
