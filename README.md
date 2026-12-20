@@ -4,9 +4,9 @@
 
 # SovranOS
 
-### The Docker-free, reproducible Bitcoin & self-hosting OS built on NixOS.
+### The pre-packaged sovereign desktop, Bitcoin node & self-hosting OS built on NixOS.
 
-**Atomic upgrades. Instant rollbacks. Zero containers. 100% AGPL-3.0 open source.**
+**Everything pre-installed and pre-wired out of the box. Zero containers. Atomic rollbacks. 100% AGPL-3.0.**
 
 [![CI](https://github.com/sovransystems/SovranOS/actions/workflows/ci.yml/badge.svg)](https://github.com/sovransystems/SovranOS/actions/workflows/ci.yml)
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL%203.0-blue.svg)](LICENSE)
@@ -15,13 +15,13 @@
 [Download ISO](https://downloads.sovransystems.com/Sovran_SystemsOS-1.2.9.iso) ·
 [Verify SHA-256](https://downloads.sovransystems.com/Sovran_SystemsOS-1.2.9.iso.sha256) ·
 [Quickstart](#install-sovranos) ·
-[Why NixOS vs. Docker](#why-sovranos) ·
+[Why SovranOS](#why-sovranos) ·
 [Discussions](https://github.com/sovransystems/SovranOS/discussions) ·
 [Build from Source](#build-from-source)
 
-<img src="assets/sovran-hub-screenshot.webp" alt="SovranOS Hub — manage your Bitcoin node and self-hosted services from one screen" width="800" />
+<img src="assets/desktop-screenshot.webp" alt="SovranOS — Privacy. Sovereignty. Bitcoin." width="800" />
 
-*Declarative NixOS infrastructure under the hood. One browser dashboard on top.*
+*One reproducible NixOS operating system, three install roles: a private **Desktop** workstation, a dedicated Bitcoin **Node**, or an all-in-one **Server + Desktop** — with Bitcoin, Lightning, wallets, privacy browsers, and self-hosted apps already installed and wired together.*
 
 </div>
 
@@ -46,10 +46,12 @@
 
 ## Why SovranOS?
 
-Most Bitcoin node and home-server OSes wrap dozens of opaque Docker images around a mutable Linux host. When an update goes sideways, you're left debugging broken containers over SSH.
+Most Bitcoin node and home-server OSes give you an empty headless box running Docker containers — leaving you to figure out what Electrs, LND, Tor, and wallets are, install them one by one, and wire them together yourself.
 
-**SovranOS is built differently — natively on [NixOS](https://nixos.org) flakes:**
+**SovranOS is built differently — pre-packaged and native on [NixOS](https://nixos.org) flakes:**
 
+- **Pre-installed & pre-wired out of the box** — You don't need to know how to assemble a Bitcoin node or self-hosted stack. Bitcoin Core, Electrs, LND, Tor, wallets (Sparrow, Bisq), privacy browsers, and self-hosted apps come already installed and wired together — ready to use from day one.
+- **Full sovereign computer, not just a headless box** — Install it as a private **Desktop** computer, a dedicated Bitcoin **Node**, or an all-in-one **Server + Desktop**.
 - **Zero Docker sprawl** — Every service runs natively with strict systemd sandboxing, isolated service accounts, and pinned flake inputs.
 - **Atomic upgrades & one-command rollbacks** — Every OS generation is immutable and reproducible. If an update ever misbehaves, roll back to the previous known-good boot in seconds.
 - **Automatic PostgreSQL major upgrades** — Database migrations run automatically via a pre-start gate during upgrades — no manual `pg_upgrade` surgery.
@@ -60,14 +62,15 @@ Most Bitcoin node and home-server OSes wrap dozens of opaque Docker images aroun
 
 | | **SovranOS** | **Start9 (StartOS)** | **Umbrel** |
 | :--- | :--- | :--- | :--- |
+| **Setup & Apps** | **Pre-installed & pre-wired out of the box** (extensible via `custom.nix`) | Install & configure apps from marketplace (~40+ apps) | Install & configure apps from Docker app store (100+ apps) |
+| **Full Desktop OS** | **Yes** (GNOME, Brave, Firefox, Sparrow, Bisq — Desktop or Server + Desktop) | No (headless server only) | No (headless server only) |
 | **Foundation** | Native **NixOS Flake** (declarative, zero Docker) | Hardened Debian + isolated containers | Debian/Ubuntu + Docker Compose |
 | **Upgrades & Rollbacks** | **Atomic OS-level generations + instant rollback** | Manual package upgrades | Automatic / manual container updates |
 | **License** | **AGPL-3.0** (100% FOSS) | Fully open source | Source-available (PolyForm) |
 | **Bitcoin Stack** | Bitcoin Core, Electrs, LND, RTL, BTCPay, Mempool, native NWC, Tor | Bitcoin Core, Electrs/Fulcrum, LND/CLN, BTCPay, Mempool, Tor | Bitcoin Core, Electrs, LND/CLN, BTCPay, Mempool, Tor |
-| **App Model** | Curated, tightly integrated NixOS modules (extensible via `custom.nix`) | Curated signed marketplace (~40+ apps) | Large Docker app store (100+ apps) |
 | **Hardware** | x86\_64 (dedicated PC, mini-PC, or VM) | Raspberry Pi, x86\_64, Start9 hardware | Raspberry Pi, x86\_64, Umbrel Home |
 
-*Be honest about trade-offs:* If you want 100+ one-click Docker apps on a Raspberry Pi, Umbrel or Start9 will fit better today. If you want a **Docker-free, reproducible x86\_64 NixOS appliance with atomic rollbacks**, SovranOS is built for you.
+*Be honest about trade-offs:* If you want a large third-party Docker app store on a Raspberry Pi, Umbrel or Start9 will fit better today. If you want **everything already installed and wired together — a full sovereign desktop, dedicated Bitcoin node, or home server on reproducible, Docker-free NixOS with atomic rollbacks** — SovranOS is built for you.
 
 ---
 
@@ -135,7 +138,9 @@ Enabling public services in **Server + Desktop** (or enabling *Put BTCPay Server
 - Apply atomic OS updates and run Nix store integrity checks without touching a terminal
 - Grant optional, time-limited **Tech Support** access on Node and Server + Desktop (requires explicitly enabling SSH Remote Access, which is off by default; Desktop ships with no SSH or support account — see [`SECURITY.md`](SECURITY.md#restricted-support-access))
 
-<img src="assets/desktop-screenshot.webp" alt="SovranOS private Bitcoin desktop" width="800" />
+<img src="assets/sovran-hub-screenshot.webp" alt="SovranOS Hub — manage your Bitcoin node and self-hosted services from one screen" width="800" />
+
+*SovranOS Hub — manage Bitcoin Core, Lightning, self-hosted apps, backups, and atomic OS updates from one screen.*
 
 ---
 
@@ -160,7 +165,7 @@ Enabling public services in **Server + Desktop** (or enabling *Put BTCPay Server
    sha256sum --check Sovran_SystemsOS-1.2.9.iso.sha256
    # Expected: Sovran_SystemsOS-1.2.9.iso: OK
    ```
-   *(Full release signing & key verification details live in [`docs/RELEASE-SIGNING.md`](docs/RELEASE-SIGNING.md) and [`KEYS.asc`](KEYS.asc).)*
+   *(Public release signing key: [`KEYS.asc`](KEYS.asc) · also published on `keys.openpgp.org`.)*
 4. **Flash to USB** using [Balena Etcher](https://etcher.balena.io) or `dd` (this erases the USB drive).
 5. **Boot from USB** via your machine's boot menu (`F12`, `F11`, `F10`, `Esc`, or `Delete`) and follow the graphical installer.
 

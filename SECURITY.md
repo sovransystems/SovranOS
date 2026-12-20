@@ -79,8 +79,8 @@ archives, and any configured binary cache.
 Official release checksums (`.iso.sha256`) are GPG-signed with the published
 release signing key in [`KEYS.asc`](KEYS.asc) (Ed25519 fingerprint
 `B5BD 1140 B813 8FD3 1665 1AB9 E60B 3271 63B3 9619`, also published on
-`keys.openpgp.org`). See [`docs/RELEASE-SIGNING.md`](docs/RELEASE-SIGNING.md)
-for verification commands.
+`keys.openpgp.org`). See [`README.md`](README.md#install-sovranos) for
+verification commands.
 
 SovranOS Hub's integrity check verifies Nix store contents against a build from
 local `/etc/nixos`. It does not authenticate the release publisher or protect
