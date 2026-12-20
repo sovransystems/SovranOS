@@ -443,7 +443,7 @@ trap 'rm -f "$NOTES_FILE"' EXIT
     echo "${RELEASE_MESSAGE}"
     echo
     echo "$RELEASE_NOTES"
-    echo "**Full commit history:** https://github.com/naturallaw777/Sovran_SystemsOS/commits/${TAG}"
+    echo "**Full commit history:** https://github.com/sovransystems/SovranOS/commits/${TAG}"
 } > "$NOTES_FILE"
 
 echo -e "  ${GREEN}✓${NC} Draft notes written to: ${CYAN}${NOTES_FILE}${NC}"
@@ -596,7 +596,7 @@ echo -e "${BLUE}Step 4: Creating GitHub release...${NC}"
 title_suffix="${RELEASE_MESSAGE#Sovran_SystemsOS v* — }"
 title_suffix="${title_suffix#Sovran_SystemsOS * — }"
 gh release create "$TAG" \
-    --repo naturallaw777/Sovran_SystemsOS \
+    --repo sovransystems/SovranOS \
     --title "${TAG} — ${title_suffix}" \
     --notes-file "$NOTES_FILE"
 echo -e "  ${GREEN}✓${NC} GitHub release created successfully"

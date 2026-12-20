@@ -1,0 +1,40 @@
+name: Feature Request
+description: Propose a new app, hardware improvement, or capability for SovranOS
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: scope
+    attributes:
+      label: Area
+      options:
+        - Bitcoin / Lightning Stack
+        - Self-Hosted App / Service
+        - The Sovran Hub UI
+        - Installer / Hardware Support
+        - Networking / Remote Access
+        - Documentation / Developer Experience
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve?
+      description: Describe the workflow gap or friction you are experiencing.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: How should this work from a user or operator's perspective?
+    validations:
+      required: true
+
+  - type: textarea
+    id: security
+    attributes:
+      label: Security / threat-model considerations (optional)
+      description: Does this open new ports, add a daemon, or change permissions?

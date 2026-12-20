@@ -134,14 +134,14 @@ fi
 # ── Sovran_Bitcoin vendored packages ────────────────────────────────────────
 if moved sovran-bitcoin; then
     add "Ride The Lightning" \
-        "$(dep_ver sovran-bitcoin "$SB_OLD_REV" naturallaw777/Sovran_Bitcoin packages/rtl/default.nix)" \
-        "$(dep_ver sovran-bitcoin "$SB_NEW_REV" naturallaw777/Sovran_Bitcoin packages/rtl/default.nix)"
+        "$(dep_ver sovran-bitcoin "$SB_OLD_REV" sovransystems/Sovran_Bitcoin packages/rtl/default.nix)" \
+        "$(dep_ver sovran-bitcoin "$SB_NEW_REV" sovransystems/Sovran_Bitcoin packages/rtl/default.nix)"
     add "Mempool" \
-        "$(dep_ver sovran-bitcoin "$SB_OLD_REV" naturallaw777/Sovran_Bitcoin packages/mempool/default.nix)" \
-        "$(dep_ver sovran-bitcoin "$SB_NEW_REV" naturallaw777/Sovran_Bitcoin packages/mempool/default.nix)"
+        "$(dep_ver sovran-bitcoin "$SB_OLD_REV" sovransystems/Sovran_Bitcoin packages/mempool/default.nix)" \
+        "$(dep_ver sovran-bitcoin "$SB_NEW_REV" sovransystems/Sovran_Bitcoin packages/mempool/default.nix)"
     add "Sovran NWC" \
-        "$(dep_ver sovran-bitcoin "$SB_OLD_REV" naturallaw777/Sovran_Bitcoin packages/sovran-nwc/default.nix)" \
-        "$(dep_ver sovran-bitcoin "$SB_NEW_REV" naturallaw777/Sovran_Bitcoin packages/sovran-nwc/default.nix)"
+        "$(dep_ver sovran-bitcoin "$SB_OLD_REV" sovransystems/Sovran_Bitcoin packages/sovran-nwc/default.nix)" \
+        "$(dep_ver sovran-bitcoin "$SB_NEW_REV" sovransystems/Sovran_Bitcoin packages/sovran-nwc/default.nix)"
 fi
 
 # ── btc-clients desktop apps ────────────────────────────────────────────────

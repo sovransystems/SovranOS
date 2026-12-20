@@ -5,12 +5,12 @@
 # verifies it, and optionally uploads to CDN.
 #
 # Usage:
-#   ./scripts/upload-cdn.sh [--upload] [--rebuild]
+#   ./scripts/upload-cdn.sh [--upload] [--rebuild] [--sign] [--attach-release]
 #
 # EVERYTHING this script creates lives OUTSIDE the repository, even when you
 # run it from inside the repo:
 #   - the nix build output symlink  -> $ISO_OUT_DIR/result
-#   - the ISO and .sha256 files     -> $ISO_OUT_DIR
+#   - the ISO, .sha256, .sha256.asc -> $ISO_OUT_DIR
 # The repo working tree stays completely clean.
 #
 # Environment variables (optional):
@@ -18,6 +18,9 @@
 #                        (default: ~/Sovran-builds)
 #   ISO_CONFIG         - flake attr holding the ISO (default:
 #                        nixosConfigurations.sovran_systemsos-iso)
+#   GPG_KEY_ID         - GPG key ID/fingerprint used with --sign
+#   GITHUB_REPO        - GitHub repo slug used with --attach-release
+#                        (default: sovransystems/SovranOS)
 #   REPO_FLAKE_REF     - flake reference used to build. Defaults to "path:."
 #                        so that gitignored files such as iso/secrets/enroll-token
 #                        are actually visible to the build (a bare "." ref only
@@ -66,6 +69,7 @@ mkdir -p "$OUT_DIR"
 OUT_DIR="$(cd "$OUT_DIR" && pwd)"
 ISO_PATH="$OUT_DIR/${ISO_NAME}"
 SHA_PATH="$OUT_DIR/${SHA_NAME}"
+ASC_PATH="${SHA_PATH}.asc"
 RESULT_LINK="$OUT_DIR/result"
 
 # Flake attribute that produces the ISO image
@@ -80,9 +84,13 @@ REPO_FLAKE_REF="${REPO_FLAKE_REF:-path:.}"
 ISO_BUILD_ATTR="${REPO_FLAKE_REF}#${ISO_ATTR}.config.system.build.isoImage"
 
 DO_REBUILD=0
+DO_SIGN=0
+DO_ATTACH_RELEASE=0
 for arg in "$@"; do
     case "$arg" in
         --rebuild) DO_REBUILD=1 ;;
+        --sign) DO_SIGN=1 ;;
+        --attach-release) DO_ATTACH_RELEASE=1 ;;
     esac
 done
 
@@ -182,15 +190,37 @@ cp -v "$SRC_ISO" "$ISO_PATH"
 echo -e "  ${GREEN}✓${NC} Copied to $ISO_PATH"
 
 echo
-echo -e "${BLUE}Step 2: Generating versioned SHA-256 checksum...${NC}"
-sha256sum "$ISO_PATH" > "$SHA_PATH"
+echo -e "${BLUE}Step 2: Generating versioned SHA-256 checksum (relative filename)...${NC}"
+(cd "$OUT_DIR" && sha256sum "$ISO_NAME" > "$SHA_NAME")
 echo -e "  ${GREEN}✓${NC} Generated $SHA_PATH"
 cat "$SHA_PATH"
 
 echo
 echo -e "${BLUE}Step 3: Verifying checksum...${NC}"
-sha256sum --check "$SHA_PATH"
+(cd "$OUT_DIR" && sha256sum --check "$SHA_NAME")
 echo -e "  ${GREEN}✓${NC} Checksum verified successfully"
+
+if [ "$DO_SIGN" -eq 1 ]; then
+    echo
+    echo -e "${BLUE}Step 3b: Signing checksum with GPG...${NC}"
+    SIGN_ARGS=("$SHA_PATH")
+    if [ "$DO_ATTACH_RELEASE" -eq 1 ]; then
+        SIGN_ARGS=(--attach-github "$SHA_PATH")
+    fi
+    "$SCRIPT_DIR/sign-release.sh" "${SIGN_ARGS[@]}"
+elif [ "$DO_ATTACH_RELEASE" -eq 1 ]; then
+    echo
+    echo -e "${YELLOW}Note: --attach-release requested without --sign; attaching checksum only.${NC}"
+    gh release upload "v${VERSION}" "$SHA_PATH" \
+        --repo "${GITHUB_REPO:-sovransystems/SovranOS}" \
+        --clobber
+fi
+
+# Collect files to upload (include GPG signature when present)
+UPLOAD_FILES=("$ISO_PATH" "$SHA_PATH")
+if [ -f "$ASC_PATH" ]; then
+    UPLOAD_FILES+=("$ASC_PATH")
+fi
 
 # Parse arguments for upload
 DO_UPLOAD=0
@@ -213,13 +243,15 @@ if [ "$DO_UPLOAD" -eq 1 ]; then
 
     if [ -n "${CDN_RSYNC_TARGET:-}" ]; then
         echo -e "  Uploading via rsync to ${CDN_RSYNC_TARGET}..."
-        rsync -avP "$ISO_PATH" "$SHA_PATH" "${CDN_RSYNC_TARGET}"
+        rsync -avP "${UPLOAD_FILES[@]}" "${CDN_RSYNC_TARGET}"
         UPLOADED=1
     fi
 
     if [ -n "${CDN_RCLONE_REMOTE:-}" ]; then
         echo -e "  Uploading via rclone to ${CDN_RCLONE_REMOTE}..."
-        rclone copy "$ISO_PATH" "$SHA_PATH" "${CDN_RCLONE_REMOTE}"
+        for upload_file in "${UPLOAD_FILES[@]}"; do
+            rclone copy "$upload_file" "${CDN_RCLONE_REMOTE}"
+        done
         UPLOADED=1
     fi
 
@@ -235,9 +267,9 @@ else
     echo -e "${GREEN}║           ✅ ISO packaging & verification complete!        ║${NC}"
     echo -e "${GREEN}╚════════════════════════════════════════════════════════════╝${NC}"
     echo -e "Ready files (in ${CYAN}${OUT_DIR}${NC}, outside the repo):"
-    ls -lh "$ISO_PATH" "$SHA_PATH"
+    ls -lh "${UPLOAD_FILES[@]}"
     echo
-    echo "To upload to CDN, run:"
-    echo "  ./scripts/upload-cdn.sh --upload"
-    echo "(configure CDN_RSYNC_TARGET, CDN_RCLONE_REMOTE, or CDN_UPLOAD_CMD)"
+    echo "To sign and upload to CDN + GitHub Releases, run:"
+    echo "  ./scripts/upload-cdn.sh --sign --attach-release --upload"
+    echo "(configure GPG_KEY_ID, CDN_RSYNC_TARGET, CDN_RCLONE_REMOTE, or CDN_UPLOAD_CMD)"
 fi

@@ -1,12 +1,12 @@
 {
-	description = "The Ultimate Sovran_SystemsOS Configuration from Sovran Systems";
+	description = "SovranOS — Docker-free, reproducible Bitcoin & self-hosting OS built on NixOS";
 
 	inputs = {
 		nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 		nixvim.url = "github:nix-community/nixvim";
 		btc-clients.url = "github:emmanuelrosa/btc-clients-nix";
 		nixpkgs-stable.url = "github:nixos/nixpkgs/nixos-26.05";
-		sovran-bitcoin.url = "github:naturallaw777/Sovran_Bitcoin";
+		sovran-bitcoin.url = "github:sovransystems/Sovran_Bitcoin";
 	};
 
 	outputs = inputs@{ self, nixpkgs, nixvim, btc-clients, nixpkgs-stable, sovran-bitcoin, ... }:
@@ -23,7 +23,7 @@
 		nixosConfigurations.nixos = nixpkgs.lib.nixosSystem {
 			modules = [
 				{ nixpkgs.hostPlatform = "x86_64-linux"; }
-				self.nixosModules.Sovran_SystemsOS
+				self.nixosModules.SovranOS
 				./hardware-configuration.nix
 				./role-state.nix
 				./custom.nix
@@ -39,7 +39,10 @@
 			];
 		};
 
-		nixosModules.Sovran_SystemsOS = { pkgs, lib, config, ... }: {
+		# New canonical ISO attribute name (shares the exact derivation above).
+		nixosConfigurations.sovranos-iso = self.nixosConfigurations.sovran_systemsos-iso;
+
+		nixosModules.SovranOS = { pkgs, lib, config, ... }: {
 			imports = [
 				({ config, pkgs, ... }: {
 					nixpkgs.overlays = [
@@ -59,5 +62,9 @@
 				];
 			};
 		};
+
+		# Legacy module alias so already-deployed /etc/nixos/flake.nix files
+		# importing `Sovran_Systems.nixosModules.Sovran_SystemsOS` keep upgrading seamlessly.
+		nixosModules.Sovran_SystemsOS = self.nixosModules.SovranOS;
 	};
 }
