@@ -40,7 +40,7 @@ class TestHubQrFallback(unittest.TestCase):
     """Hub QR encoding must not die on a payload that is too large for ECC H."""
 
     def test_qrencode_falls_back_to_lower_ecc(self):
-        src = _read("app/sovran_systemsos_web/server.py")
+        src = _read("app/sovran_systemsos_web/qr_utils.py")
         self.assertIn('for ecc in ("H", "Q", "L")', src)
 
     def test_qronly_does_not_hide_uri_when_qr_fails(self):
