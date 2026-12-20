@@ -1,4 +1,4 @@
-"""Sovran_SystemsOS Hub — FastAPI web server."""
+"""SovranOS Hub — FastAPI web server."""
 
 from __future__ import annotations
 
@@ -44,14 +44,23 @@ from .qr_utils import (
     _generate_qr_svg,
     _nwc_lnurl_bech32,
 )
+import sys as _sys
+from .routers import auth as _auth_router
 from .routers import backups as _backups_router
 from .routers import domains as _domains_router
+from .routers import features as _features_router
 from .routers import matrix as _matrix_router
 from .routers import network as _network_router
 from .routers import nwc as _nwc_router
 from .routers import onboarding as _onboarding_router
 from .routers import security as _security_router
+from .routers import services as _services_router
+from .routers import support as _support_router
 from .routers import system_locale as _system_locale_router
+from .routers import updates as _updates_router
+from .routers.auth import _get_sovran_version
+from .routers.features import FeatureToggleRequest, api_features_toggle
+from .routers.support import api_support_status
 from .routers.domains import (
     _run_njalla_ddns,
     migrate_legacy_njalla_script as _domains_migrate_legacy_njalla,
@@ -521,12 +530,12 @@ SERVICE_DESCRIPTIONS: dict[str, str] = {
     "bitcoind.service": (
         "The foundation of your financial sovereignty. Your node independently verifies "
         "every transaction and block — no banks, no intermediaries, no trust required. "
-        "Powered by Sovran_SystemsOS, your node is always on and fully synced."
+        "Powered by SovranOS, your node is always on and fully synced."
     ),
     "electrs.service": (
         "Your own Electrum indexing server. Connect any Electrum-compatible wallet "
         "directly to your node for maximum privacy — your transactions never touch "
-        "a third-party server. Sovran_SystemsOS keeps it running and indexed automatically."
+        "a third-party server. SovranOS keeps it running and indexed automatically."
     ),
     "lnd.service": (
         "Your Lightning Network node for instant, low-fee Bitcoin payments. "
@@ -536,12 +545,12 @@ SERVICE_DESCRIPTIONS: dict[str, str] = {
     "rtl.service": (
         "Your personal Lightning Network command center. Open channels, manage liquidity, "
         "send payments, and monitor your node — all from a clean browser interface. "
-        "Sovran_SystemsOS gives you full visibility into your Lightning operations."
+        "SovranOS gives you full visibility into your Lightning operations."
     ),
     "btcpayserver.service": (
         "Your own payment processor — accept Bitcoin and Lightning payments directly, "
         "with zero fees to any third party. No Stripe, no Square, no middleman. "
-        "Sovran_SystemsOS makes running a production-grade payment gateway as simple as flipping a switch."
+        "SovranOS makes running a production-grade payment gateway as simple as flipping a switch."
     ),
     "zeus-connect-setup.service": (
         "Connect the Zeus mobile wallet to your Lightning node via LND REST over Tor. Send and receive "
@@ -551,70 +560,70 @@ SERVICE_DESCRIPTIONS: dict[str, str] = {
     "mempool.service": (
         "Your own blockchain explorer and mempool visualizer. Monitor transactions, "
         "fee estimates, and blocks in real time — verified by your node, not someone else's. "
-        "Sovran_SystemsOS runs it locally so your queries stay private."
+        "SovranOS runs it locally so your queries stay private."
     ),
     "matrix-synapse.service": (
         "Your own encrypted messaging server. Chat, call, and collaborate using Element "
         "or any Matrix client — every message is end-to-end encrypted and stored on hardware you control. "
-        "No corporate surveillance, no data harvesting. Sovran_SystemsOS makes private communication effortless."
+        "No corporate surveillance, no data harvesting. SovranOS makes private communication effortless."
     ),
     "livekit.service": (
         "Encrypted voice and video calling, integrated directly with your Matrix server. "
         "Private video conferences without Zoom, Google Meet, or any third-party cloud. "
-        "Sovran_SystemsOS handles the infrastructure — you just make the call."
+        "SovranOS handles the infrastructure — you just make the call."
     ),
     "vaultwarden.service": (
         "Your own password manager, compatible with all Bitwarden apps. Store passwords, "
         "credit cards, and secure notes across every device — synced through your server, "
-        "never a third-party cloud. Sovran_SystemsOS keeps your vault always accessible and always private."
+        "never a third-party cloud. SovranOS keeps your vault always accessible and always private."
     ),
     "phpfpm-nextcloud.service": (
         "Your private cloud — file storage, calendar, contacts, and collaboration tools "
         "all running on your own hardware. Think Google Drive and Google Docs, but without Google. "
-        "Sovran_SystemsOS delivers a full productivity suite that you actually own."
+        "SovranOS delivers a full productivity suite that you actually own."
     ),
     "phpfpm-wordpress.service": (
         "Your own publishing platform, powered by the world's most popular CMS. "
         "Build websites, blogs, or online stores with full creative control and zero monthly hosting fees. "
-        "Sovran_SystemsOS hosts it on your infrastructure — your content, your rules."
+        "SovranOS hosts it on your infrastructure — your content, your rules."
     ),
     "nostr-rs-relay.service": (
         "Your own Nostr relay for censorship-resistant social networking. Publish and receive notes "
         "on the Nostr protocol from infrastructure you control — no platform can silence you. "
-        "Sovran_SystemsOS keeps your relay online and connected to the network."
+        "SovranOS keeps your relay online and connected to the network."
     ),
     "caddy.service": (
         "The automatic HTTPS web server and reverse proxy powering all your services. "
         "Caddy handles SSL certificates, domain routing, and secure connections behind the scenes. "
-        "Sovran_SystemsOS configures it automatically — you never have to touch a config file."
+        "SovranOS configures it automatically — you never have to touch a config file."
     ),
     "tor.service": (
         "The onion router, providing .onion addresses for your services. Access your node, "
         "wallet, and apps from anywhere in the world — privately and without port forwarding. "
-        "Sovran_SystemsOS integrates Tor natively across your entire stack."
+        "SovranOS integrates Tor natively across your entire stack."
     ),
     "albyhub.service": (
         "Create isolated Lightning wallets for your apps and attach reusable Lightning "
-        "Addresses on your Sovran_SystemsOS node."
+        "Addresses on your SovranOS node."
     ),
     "gnome-remote-desktop.service": (
         "Access your desktop from a device on your home network — no router setup needed. "
-        "Sovran_SystemsOS creates the address, username, and password for you: "
+        "SovranOS creates the address, username, and password for you: "
         "just open an RDP app and connect."
     ),
     "sshd.service": (
         "Secure Shell (SSH) remote access. When enabled, authorized users can connect "
         "to your machine over the network via encrypted terminal sessions. "
-        "Sovran_SystemsOS keeps SSH disabled by default for maximum security — "
+        "SovranOS keeps SSH disabled by default for maximum security — "
         "enable it only when you need remote access or Tech Support."
     ),
     "root-password-setup.service": (
-        "Your system account credentials. These are the keys to your Sovran_SystemsOS machine — "
+        "Your system account credentials. These are the keys to your SovranOS machine — "
         "root access, user accounts, and SSH passphrases. Keep them safe."
     ),
     "sparrow-autoconnect.service": (
         "Sparrow Wallet is a privacy-focused Bitcoin desktop wallet for sending, receiving, "
-        "and managing your Bitcoin. Sovran_SystemsOS automatically connects it to your local "
+        "and managing your Bitcoin. SovranOS automatically connects it to your local "
         "Electrs server on first boot — your address lookups, balances, and transactions "
         "never touch a third-party server. Full privacy, zero configuration.\n\n"
         "To use Sparrow Wallet, open it directly from your desktop — it's already installed and "
@@ -652,7 +661,7 @@ def _generate_diceware_password() -> str:
 
 _BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
-app = FastAPI(title="Sovran_SystemsOS Hub")
+app = FastAPI(title="SovranOS Hub")
 
 
 class NoCacheMiddleware(BaseHTTPMiddleware):
@@ -2705,171 +2714,7 @@ def _revoke_support_for_sshd_disable() -> bool:
 
 
 # ── Routes ───────────────────────────────────────────────────────
-
-@app.get("/login", response_class=HTMLResponse)
-async def login_page(request: Request):
-    return templates.TemplateResponse(
-        request=request,
-        name="login.html",
-        context={
-            "asset_version": ASSET_VERSION,
-        },
-    )
-
-
-@app.get("/auto-login")
-async def auto_login_redirect(request: Request):
-    """Localhost-only auto-login: create a session, set the cookie, and redirect to /.
-
-    Only requests from 127.0.0.1 or ::1 are accepted so that remote clients on
-    the LAN cannot bypass the password prompt by navigating to this URL.
-    """
-    client_ip = request.client.host if request.client else "unknown"
-    if client_ip not in ("127.0.0.1", "::1"):
-        raise HTTPException(status_code=403, detail="Forbidden")
-    # The desktop Hub icon is a trusted local entry point: whoever can click
-    # it is already signed in to this machine as 'free', so it must never
-    # demand the Hub password again. A legacy hub_manual_logout cookie (set
-    # by older versions for 400 days after any Hub sign-out) used to send
-    # the icon to /login forever -- ignore it and clear it. Sign-out still
-    # destroys the session; clients on the LAN never get auto-login and
-    # must sign in with the password as before.
-    token = _create_session()
-    response = RedirectResponse(url="/", status_code=303)
-    response.set_cookie(
-        key=SESSION_COOKIE_NAME,
-        value=token,
-        max_age=SESSION_MAX_AGE,
-        httponly=True,
-        samesite="lax",
-        secure=False,  # LAN-only appliance; no TLS on the Hub port
-    )
-    response.delete_cookie(key=MANUAL_LOGOUT_COOKIE_NAME)
-    return response
-
-
-class LoginRequest(BaseModel):
-    password: str
-
-
-@app.post("/api/login")
-async def api_login(req: LoginRequest, request: Request):
-    """Validate the Hub password and issue a session cookie."""
-    client_ip = request.client.host if request.client else "unknown"
-    loop = asyncio.get_event_loop()
-
-    # Refuse outright while the address is locked out. This runs before the
-    # scrypt hash, so a locked-out client costs almost nothing to reject.
-    if _is_locked_out(client_ip):
-        remaining = int(_login_throttle.remaining_lockout(client_ip) // 60) + 1
-        raise HTTPException(
-            status_code=429,
-            detail=f"Too many failed attempts. Try again in about {remaining} minute(s).",
-        )
-
-    ok = await loop.run_in_executor(None, _check_password, req.password)
-    if not ok:
-        await loop.run_in_executor(None, _record_failure, client_ip)
-        raise HTTPException(status_code=401, detail="Incorrect password")
-
-    # A real login clears the address, so fumbling a password once in a while
-    # does not accumulate towards a lockout.
-    _login_throttle.clear(client_ip)
-    token = _create_session()
-    response = JSONResponse({"ok": True})
-    response.set_cookie(
-        key=SESSION_COOKIE_NAME,
-        value=token,
-        max_age=SESSION_MAX_AGE,
-        httponly=True,
-        samesite="lax",
-        secure=False,  # LAN-only appliance; no TLS on the Hub port
-    )
-    # A successful password login explicitly reverses a prior manual logout.
-    response.delete_cookie(key=MANUAL_LOGOUT_COOKIE_NAME)
-    return response
-
-
-@app.post("/api/logout")
-async def api_logout(request: Request):
-    """Destroy the session.
-
-    This is a real sign-out for LAN clients (they must enter the password
-    again). On this machine the desktop Hub icon remains a trusted,
-    passwordless entry point -- its user is already signed in to the OS --
-    so no persistent "manual logout" cookie is set any more: it made the
-    Hub icon demand a password for 400 days after a single sign-out.
-    """
-    token = request.cookies.get(SESSION_COOKIE_NAME)
-    if token:
-        _destroy_session(token)
-    response = JSONResponse({"ok": True})
-    response.delete_cookie(key=SESSION_COOKIE_NAME)
-    response.delete_cookie(key=MANUAL_LOGOUT_COOKIE_NAME)
-    return response
-
-
-def _get_sovran_version(fallback: bool = True) -> str | None:
-    """Read the OS version to display in the Hub header.
-
-    Resolution order (first match wins):
-      1. ``sovran_version`` baked into the Nix-generated config.json — this
-         is the authoritative, build-time value and is what's used on a
-         real Sovran_SystemsOS install.
-      2. ``/etc/nixos/VERSION`` — present on an installed system.
-      3. A ``VERSION`` file shipped next to this package (installed by the
-         Nix build) or in the repo root (local development checkout).
-      4. A hard-coded fallback so the badge never renders a broken/empty
-         value such as the old "vdev" placeholder.
-    """
-    try:
-        version = load_config().get("sovran_version")
-        if version and str(version).strip().lower() != "dev":
-            return str(version).strip().lstrip("vV")
-    except Exception:
-        pass
-
-    for candidate in (
-        "/etc/nixos/VERSION",
-        os.path.join(os.path.dirname(os.path.abspath(__file__)), "VERSION"),
-        "VERSION",
-    ):
-        try:
-            with open(candidate, "r") as f:
-                version = f.read().strip().lstrip("vV")
-                if version and version.lower() != "dev":
-                    return version
-        except (FileNotFoundError, OSError):
-            continue
-
-    return "1.0.0" if fallback else None
-
-
-@app.get("/", response_class=HTMLResponse)
-async def index(request: Request):
-    sovran_version = _get_sovran_version()
-    return templates.TemplateResponse(
-        request=request,
-        name="index.html",
-        context={
-            "asset_version": ASSET_VERSION,
-            "sovran_version": sovran_version,
-        },
-    )
-
-
-@app.get("/onboarding", response_class=HTMLResponse)
-async def onboarding(request: Request):
-    _ensure_onboarding_reopened_for_migration()
-    return templates.TemplateResponse(
-        request=request,
-        name="onboarding.html",
-        context={
-            "asset_version": ASSET_VERSION,
-            "onboarding_js_hash": _ONBOARDING_JS_HASH,
-        },
-    )
-
+app.include_router(_auth_router.bind(_sys.modules[__name__]))
 
 app.include_router(
     _onboarding_router.create_router(
@@ -3097,615 +2942,8 @@ def _get_bitcoin_sync_info() -> dict | None:
         return None
 
 
-@app.get("/api/bitcoin/sync")
-async def api_bitcoin_sync():
-    """Return Bitcoin blockchain sync status directly from bitcoin-cli."""
-    loop = asyncio.get_event_loop()
-    info = await loop.run_in_executor(None, _get_bitcoin_sync_info)
-    if info is None:
-        return JSONResponse(
-            status_code=503,
-            content={"error": "bitcoin-cli unavailable or bitcoind not running"},
-        )
-    return {
-        "blocks": info.get("blocks", 0),
-        "headers": info.get("headers", 0),
-        "verificationprogress": info.get("verificationprogress", 0),
-        "initialblockdownload": info.get("initialblockdownload", False),
-    }
-
-
-@app.get("/api/bitcoin/version")
-async def api_bitcoin_version():
-    """Return the version string of the active bitcoind implementation."""
-    loop = asyncio.get_event_loop()
-    raw_ver = await loop.run_in_executor(None, _get_bitcoind_version)
-    if raw_ver is None:
-        return JSONResponse(
-            status_code=503,
-            content={"error": "bitcoind --version failed or bitcoind not on PATH"},
-        )
-    return {
-        "version": _format_bitcoin_version(raw_ver),
-        "raw_version": raw_ver,
-    }
-
-
-@app.get("/api/services")
-async def api_services():
-    started_at = time.monotonic()
-    cfg = load_config()
-    services = cfg.get("services", [])
-
-    # Build reverse map: unit → feature_id (for features with a unit)
-    unit_to_feature = {
-        unit: feat_id
-        for feat_id, unit in FEATURE_SERVICE_MAP.items()
-        if unit is not None
-    }
-
-    loop = asyncio.get_event_loop()
-
-    # Read runtime feature overrides from custom.nix Hub Managed section and
-    # calculate each service's effective enabled state once.  The old code did
-    # this inside every status coroutine and then launched one systemctl process
-    # per tile; batching the state lookup keeps a slow D-Bus from multiplying
-    # the dashboard's first-render latency.
-    overrides, *_ = await loop.run_in_executor(None, _read_hub_overrides)
-    effective_entries: list[tuple[dict, bool]] = []
-    active_units_by_scope: dict[str, list[str]] = {}
-    domain_names: set[str] = set()
-    for entry in services:
-        unit = entry.get("unit", "")
-        scope = entry.get("type", "system")
-        icon = entry.get("icon", "")
-        enabled = entry.get("enabled", True)
-
-        feat_id = unit_to_feature.get(unit)
-        if feat_id is None:
-            feat_id = FEATURE_ICON_MAP.get(icon)
-        if feat_id is not None and feat_id in overrides:
-            enabled = overrides[feat_id]
-
-        effective_entries.append((entry, enabled))
-        if enabled and unit:
-            active_units_by_scope.setdefault(scope, []).append(unit)
-
-        if enabled:
-            domain_key = SERVICE_DOMAIN_MAP.get(unit)
-            if domain_key:
-                domain_path = os.path.join(DOMAINS_DIR, domain_key)
-                try:
-                    with open(domain_path, "r") as f:
-                        domain = f.read(512).strip()
-                    if domain:
-                        domain_names.add(domain)
-                except OSError:
-                    pass
-
-    async def resolve_domain(domain: str) -> tuple[str, list[str] | None]:
-        """Resolve DNS off the event loop with a hard upper bound.
-
-        A broken DNS server must not hold the entire dashboard response hostage.
-        ``None`` means the lookup was inconclusive and the background checker can
-        fill in the health result later; an empty list means DNS definitively
-        returned no address.
-        """
-        try:
-            addresses = await asyncio.wait_for(
-                loop.run_in_executor(None, _resolve_all_addresses_cached, domain),
-                timeout=2,
-            )
-            return domain, addresses
-        except (asyncio.TimeoutError, OSError):
-            return domain, None
-
-    active_states_future = loop.run_in_executor(
-        None, sysctl.active_states, active_units_by_scope
-    )
-    port_states_future = asyncio.gather(
-        loop.run_in_executor(None, _get_listening_ports_cached),
-        loop.run_in_executor(None, _get_firewall_allowed_ports_cached),
-    )
-    dns_states_future = asyncio.gather(
-        *(resolve_domain(domain) for domain in sorted(domain_names))
-    )
-    # Bitcoin sync is supplementary tile metadata. Fetch it once alongside
-    # the other diagnostics instead of duplicating RPC calls per tile.
-    has_enabled_bitcoin = any(
-        entry.get("unit") == "bitcoind.service" and enabled
-        for entry, enabled in effective_entries
-    )
-    bitcoin_sync_future = (
-        loop.run_in_executor(None, _get_bitcoin_sync_info)
-        if has_enabled_bitcoin
-        else asyncio.sleep(0, result=None)
-    )
-    (
-        active_states,
-        port_states,
-        dns_states,
-        bitcoin_sync_info,
-    ) = await asyncio.gather(
-        active_states_future,
-        port_states_future,
-        dns_states_future,
-        bitcoin_sync_future,
-    )
-    listening_ports, firewall_ports = port_states
-    resolved_domains = dict(dns_states)
-
-    async def get_status(item: tuple[dict, bool]):
-        entry, enabled = item
-        unit = entry.get("unit", "")
-        scope = entry.get("type", "system")
-        icon = entry.get("icon", "")
-
-        if enabled:
-            status = active_states.get((scope, unit), "unknown")
-        else:
-            status = "disabled"
-
-        creds = entry.get("credentials", [])
-        has_credentials = len(creds) > 0
-
-        port_requirements = SERVICE_PORT_REQUIREMENTS.get(unit, [])
-
-        domain_key = SERVICE_DOMAIN_MAP.get(unit)
-        needs_domain = domain_key is not None
-        domain: str | None = None
-        if domain_key:
-            domain_path = os.path.join(DOMAINS_DIR, domain_key)
-            try:
-                with open(domain_path, "r") as f:
-                    val = f.read(512).strip()
-                    domain = val if val else None
-            except OSError:
-                domain = None
-        cached_reachable: bool | None = None
-        domain_reachability = None
-        if needs_domain and domain and enabled:
-            cached_reachable = _is_domain_reachable_cached(domain)
-            if cached_reachable is None:
-                domain_reachability = "checking"
-            elif cached_reachable:
-                domain_reachability = "reachable"
-            else:
-                domain_reachability = "unreachable"
-
-        # Router-forwarded ports can only be verified from outside the network,
-        # so they must not drive local health.
-        health_port_requirements = (
-            [] if unit in ROUTER_FORWARD_ONLY_UNITS else list(port_requirements)
-        )
-        if needs_domain:
-            health_port_requirements = [
-                {"port": "80", "protocol": "TCP"},
-                {"port": "443", "protocol": "TCP"},
-                *health_port_requirements,
-            ]
-        has_port_issues = False
-        if health_port_requirements:
-            for p in health_port_requirements:
-                ps = _check_port_status(
-                    str(p.get("port", "")),
-                    str(p.get("protocol", "TCP")),
-                    listening_ports,
-                    firewall_ports,
-                )
-                if ps == "closed":
-                    has_port_issues = True
-                    break
-        has_domain_issues = False
-        if needs_domain and domain and enabled:
-            # DNS was resolved concurrently above.  A timed-out lookup is
-            # treated as unknown rather than as a hard failure; the background
-            # reachability checker will refresh the health state without
-            # delaying the first tile render.
-            addrs = resolved_domains.get(domain)
-            dns_ok = True
-            if addrs is not None:
-                if not addrs:
-                    dns_ok = False
-                elif all(_is_loopback_address(a) for a in addrs):
-                    # Intentional server-local /etc/hosts override — not a mismatch.
-                    dns_ok = True
-                elif (
-                    _cached_external_ip != "unavailable"
-                    and not any(a == _cached_external_ip for a in addrs)
-                ):
-                    dns_ok = False
-
-            if not dns_ok:
-                has_domain_issues = True
-            elif cached_reachable is False:
-                has_domain_issues = True
-
-        # Compute composite health
-        sync_progress: float | None = None
-        sync_blocks: int | None = None
-        sync_headers: int | None = None
-        sync_ibd: bool | None = None
-        if not enabled:
-            health = "disabled"
-        elif status == "active":
-            if has_port_issues:
-                health = "needs_attention"
-            elif has_domain_issues:
-                health = "needs_attention"
-            else:
-                if needs_domain and domain:
-                    health = "checking_reachability" if cached_reachable is None else "healthy"
-                else:
-                    health = "healthy"
-            # Check Bitcoin IBD state from the single shared lookup above.
-            if unit == "bitcoind.service" and enabled:
-                if bitcoin_sync_info and bitcoin_sync_info.get("initialblockdownload"):
-                    health = "syncing"
-                    sync_progress = bitcoin_sync_info.get("verificationprogress", 0)
-                    sync_blocks = bitcoin_sync_info.get("blocks", 0)
-                    sync_headers = bitcoin_sync_info.get("headers", 0)
-                    sync_ibd = True
-        elif status == "inactive":
-            # For enabled services that are inactive (e.g. socket-activated PHP-FPM),
-            # still check domain/port health so status remains consistent with
-            # other domain services when there are actionable issues.
-            if has_port_issues:
-                health = "needs_attention"
-            elif has_domain_issues:
-                health = "needs_attention"
-            elif needs_domain and domain:
-                health = "checking_reachability" if cached_reachable is None else "inactive"
-            else:
-                health = "inactive"
-        elif status == "failed":
-            health = "failed"
-        else:
-            health = status  # loading states, etc.
-
-        service_data: dict = {
-            "name": entry.get("name", ""),
-            "unit": unit,
-            "type": scope,
-            "icon": icon,
-            "enabled": enabled,
-            "category": entry.get("category", "other"),
-            "status": status,
-            "health": health,
-            "has_credentials": has_credentials,
-            "port_requirements": port_requirements,
-            "needs_domain": needs_domain,
-            "domain": domain,
-            "domain_reachability": domain_reachability,
-        }
-        if sync_ibd is not None:
-            service_data["sync_ibd"] = sync_ibd
-            service_data["sync_progress"] = sync_progress
-            service_data["sync_blocks"] = sync_blocks
-            service_data["sync_headers"] = sync_headers
-        if unit == "bitcoind.service" and enabled:
-            raw_ver = await loop.run_in_executor(None, _get_bitcoind_version)
-            if raw_ver is not None:
-                btc_ver = _format_bitcoin_version(raw_ver)
-                service_data["bitcoin_version"] = btc_ver  # backwards compat
-                service_data["version"] = btc_ver
-        # ── Generic version for all services (Nix store path) ──────────
-        if enabled and unit and "version" not in service_data:
-            ver = await loop.run_in_executor(None, _get_service_version, unit)
-            if ver is not None:
-                service_data["version"] = ver
-        return service_data
-
-    results = await asyncio.gather(*[get_status(item) for item in effective_entries])
-    elapsed = time.monotonic() - started_at
-    logger.info("/api/services: %d services in %.3fs", len(results), elapsed)
-    return list(results)
-
-
-@app.get("/api/credentials/{unit}")
-async def api_credentials(unit: str):
-    """Return resolved credentials for a given service unit."""
-    cfg = load_config()
-    services = cfg.get("services", [])
-
-    # Find the service entry matching this unit
-    entry = None
-    for s in services:
-        if s.get("unit") == unit:
-            creds = s.get("credentials", [])
-            if creds:
-                entry = s
-                break
-
-    if not entry:
-        raise HTTPException(status_code=404, detail="No credentials for this service")
-
-    loop = asyncio.get_event_loop()
-    resolved = []
-    for cred in entry.get("credentials", []):
-        result = await loop.run_in_executor(None, _resolve_credential, cred)
-        if result:
-            resolved.append(result)
-
-    return {
-        "name": entry.get("name", ""),
-        "credentials": resolved,
-    }
-
-
-@app.get("/api/service-detail/{unit}")
-async def api_service_detail(unit: str, icon: str | None = None):
-    """Return comprehensive details for a single service — status, credentials,
-    port health, domain health, description, and IPs — in one API call."""
-    cfg = load_config()
-    services = cfg.get("services", [])
-
-    # Build reverse map: unit → feature_id
-    unit_to_feature = {
-        u: feat_id
-        for feat_id, u in FEATURE_SERVICE_MAP.items()
-        if u is not None
-    }
-
-    loop = asyncio.get_event_loop()
-    overrides, nostr_pubkey, *_ = await loop.run_in_executor(None, _read_hub_overrides)
-
-    # Find the service config entry, preferring icon match when provided
-    entry = None
-    if icon:
-        entry = next((s for s in services if s.get("unit") == unit and s.get("icon") == icon), None)
-    if entry is None:
-        entry = next((s for s in services if s.get("unit") == unit), None)
-    if entry is None:
-        raise HTTPException(status_code=404, detail="Service not found")
-
-    icon = entry.get("icon", "")
-    enabled = entry.get("enabled", True)
-
-    feat_id = unit_to_feature.get(unit)
-    if feat_id is None:
-        feat_id = FEATURE_ICON_MAP.get(icon)
-    if feat_id is not None and feat_id in overrides:
-        enabled = overrides[feat_id]
-
-    # Service status
-    if enabled:
-        status = await loop.run_in_executor(
-            None, lambda: sysctl.is_active(unit, entry.get("type", "system"))
-        )
-    else:
-        status = "disabled"
-
-    # Credentials
-    creds_list = entry.get("credentials", [])
-    has_credentials = len(creds_list) > 0
-    resolved_creds: list[dict] = []
-    if has_credentials:
-        for cred in creds_list:
-            result = await loop.run_in_executor(None, _resolve_credential, cred)
-            if result:
-                resolved_creds.append(result)
-
-    # Domain
-    domain_key = SERVICE_DOMAIN_MAP.get(unit)
-    needs_domain = domain_key is not None
-    domain: str | None = None
-    if domain_key:
-        domain_path = os.path.join(DOMAINS_DIR, domain_key)
-        try:
-            with open(domain_path, "r") as f:
-                val = f.read(512).strip()
-                domain = val if val else None
-        except OSError:
-            domain = None
-
-    # IPs
-    internal_ip = await loop.run_in_executor(None, _get_internal_ip)
-    external_ip = _cached_external_ip
-    _save_internal_ip(internal_ip)
-
-    # Domain diagnostics (sequential checklist)
-    domain_status: dict | None = None
-    domain_reachable: dict | None = None
-    domain_check_steps: list[dict] = []
-    has_domain_issues = False
-    if needs_domain:
-        cached_domain_reachability = (
-            _get_domain_reachability_cached(domain) if domain else None
-        )
-        domain_eval = await loop.run_in_executor(
-            None,
-            _evaluate_domain_checklist,
-            domain,
-            external_ip,
-            internal_ip,
-            cached_domain_reachability,
-            True,
-        )
-        domain_status = domain_eval.get("domain_status")
-        domain_reachable = domain_eval.get("domain_reachable")
-        domain_check_steps = domain_eval.get("domain_check_steps", [])
-        has_domain_issues = bool(domain_eval.get("has_issues"))
-
-    # Port requirements and statuses.
-    #
-    # For router-forward-only units we deliberately skip the local
-    # listening/firewall probe: those ports live on the *router*, and a local
-    # probe can neither prove nor disprove that forwarding works.  Reporting a
-    # local verdict there confused users more than it helped, so the UI just
-    # lists what to forward.
-    port_requirements = SERVICE_PORT_REQUIREMENTS.get(unit, [])
-    router_forward_only = unit in ROUTER_FORWARD_ONLY_UNITS
-    port_statuses: list[dict] = []
-    if port_requirements and not router_forward_only:
-        listening, allowed = await asyncio.gather(
-            loop.run_in_executor(None, _get_listening_ports),
-            loop.run_in_executor(None, _get_firewall_allowed_ports),
-        )
-        for p in port_requirements:
-            port_str = str(p.get("port", ""))
-            protocol = str(p.get("protocol", "TCP"))
-            ps = _check_port_status(port_str, protocol, listening, allowed)
-            port_statuses.append({
-                "port": port_str,
-                "protocol": protocol,
-                "status": ps,
-                "description": p.get("description", ""),
-            })
-    # Ports the user must forward in their router (no local status — see above).
-    router_ports = (
-        [
-            {
-                "port": str(p.get("port", "")),
-                "protocol": str(p.get("protocol", "TCP")),
-                "description": p.get("description", ""),
-            }
-            for p in port_requirements
-        ]
-        if router_forward_only
-        else []
-    )
-
-    # Compute composite health
-    sync_progress: float | None = None
-    sync_blocks: int | None = None
-    sync_headers: int | None = None
-    sync_ibd: bool | None = None
-    if not enabled:
-        health = "disabled"
-    elif status == "active":
-        has_port_issues = any(p["status"] == "closed" for p in port_statuses)
-        health = "needs_attention" if (has_port_issues or has_domain_issues) else "healthy"
-        # Check Bitcoin IBD state
-        if unit == "bitcoind.service" and enabled:
-            sync = await loop.run_in_executor(None, _get_bitcoin_sync_info)
-            if sync and sync.get("initialblockdownload"):
-                health = "syncing"
-                sync_progress = sync.get("verificationprogress", 0)
-                sync_blocks = sync.get("blocks", 0)
-                sync_headers = sync.get("headers", 0)
-                sync_ibd = True
-    elif status == "inactive":
-        # For enabled services that are inactive (e.g. socket-activated PHP-FPM),
-        # still check domain/port health so detail health is consistent.
-        has_port_issues = any(p["status"] == "closed" for p in port_statuses) if port_statuses else False
-        if has_domain_issues or has_port_issues:
-            health = "needs_attention"
-        else:
-            health = "inactive"
-    elif status == "failed":
-        health = "failed"
-    else:
-        health = status  # loading states, etc.
-
-    # Build feature entry if this service is an addon feature
-    feature_entry: dict | None = None
-    if feat_id is not None:
-        feat_meta = next((f for f in FEATURE_REGISTRY if f["id"] == feat_id), None)
-        if feat_meta is not None:
-            domain_name_feat = feat_meta.get("domain_name")
-            domain_configured = True
-            if domain_name_feat:
-                domain_path_feat = os.path.join(DOMAINS_DIR, domain_name_feat)
-                try:
-                    with open(domain_path_feat, "r") as f:
-                        domain_configured = bool(f.read(256).strip())
-                except OSError:
-                    domain_configured = False
-            extra_fields = []
-            for ef in feat_meta.get("extra_fields", []):
-                ef_copy = dict(ef)
-                if ef["id"] == "nostr_pubkey":
-                    ef_copy["current_value"] = _hex_to_npub(nostr_pubkey or "") or nostr_pubkey or ""
-                extra_fields.append(ef_copy)
-            feature_entry = {
-                "id": feat_id,
-                "name": feat_meta["name"],
-                "description": feat_meta["description"],
-                "category": feat_meta["category"],
-                "enabled": enabled,
-                "needs_domain": feat_meta.get("needs_domain", False),
-                "domain_configured": domain_configured,
-                "domain_name": domain_name_feat,
-                "needs_ddns": feat_meta.get("needs_ddns", False),
-                "extra_fields": extra_fields,
-                "conflicts_with": feat_meta.get("conflicts_with", []),
-                "port_requirements": feat_meta.get("port_requirements", []),
-            }
-
-    # Modal-only settings related to this service. These are intentionally not
-    # rendered as standalone feature cards: the user encounters them in the
-    # context where their consequences are easiest to understand.
-    related_features: list[dict] = []
-    if icon == "bitcoin-core":
-        related_id = "bitcoin-tor-gossip"
-        related_meta = next((f for f in FEATURE_REGISTRY if f["id"] == related_id), None)
-        if related_meta is not None:
-            if related_id in overrides:
-                related_enabled = bool(overrides[related_id])
-            else:
-                config_state = _is_feature_enabled_in_config(related_id)
-                related_enabled = bool(config_state) if config_state is not None else False
-            related_features.append({
-                "id": related_id,
-                "name": related_meta["name"],
-                "description": related_meta["description"],
-                "details": related_meta.get("details", []),
-                "category": related_meta["category"],
-                "enabled": related_enabled,
-                "available": bool(enabled),
-                "needs_domain": False,
-                "domain_configured": True,
-                "domain_name": None,
-                "needs_ddns": False,
-                "extra_fields": [],
-                "conflicts_with": related_meta.get("conflicts_with", []),
-                "requires": related_meta.get("requires", []),
-                "port_requirements": [],
-            })
-
-    service_detail: dict = {
-        "name": entry.get("name", ""),
-        "unit": unit,
-        "icon": icon,
-        "status": status,
-        "health": health,
-        "enabled": enabled,
-        "description": SERVICE_DESCRIPTIONS.get(unit, ""),
-        "has_credentials": has_credentials and bool(resolved_creds),
-        "credentials": resolved_creds,
-        "needs_domain": needs_domain,
-        "domain": domain,
-        "domain_name": domain_key,
-        "domain_status": domain_status,
-        "domain_reachable": domain_reachable,
-        "domain_check_steps": domain_check_steps,
-        "port_requirements": port_requirements,
-        "port_statuses": port_statuses,
-        "router_ports": router_ports,
-        "external_ip": external_ip,
-        "internal_ip": internal_ip,
-        "feature": feature_entry,
-        "related_features": related_features,
-    }
-    if sync_ibd is not None:
-        service_detail["sync_ibd"] = sync_ibd
-        service_detail["sync_progress"] = sync_progress
-        service_detail["sync_blocks"] = sync_blocks
-        service_detail["sync_headers"] = sync_headers
-    if unit == "bitcoind.service" and enabled:
-        loop = asyncio.get_event_loop()
-        raw_ver = await loop.run_in_executor(None, _get_bitcoind_version)
-        if raw_ver is not None:
-            btc_ver = _format_bitcoin_version(raw_ver)
-            service_detail["bitcoin_version"] = btc_ver  # backwards compat
-            service_detail["version"] = btc_ver
-    # ── Generic version for all services (Nix store path) ──────────
-    if enabled and unit and "version" not in service_detail:
-        ver = await loop.run_in_executor(None, _get_service_version, unit)
-        if ver is not None:
-            service_detail["version"] = ver
-    return service_detail
+# ── Services, Credentials & Bitcoin Sync endpoints ───────────────
+app.include_router(_services_router.bind(_sys.modules[__name__]))
 
 
 def _set_cached_external_ip(value: str) -> None:
@@ -3731,345 +2969,9 @@ app.include_router(
 )
 
 
-@app.get("/api/updates/check")
-async def api_updates_check():
-    loop = asyncio.get_event_loop()
-    status = await loop.run_in_executor(None, _read_update_status)
-    if status in {"RUNNING", "REBOOT_REQUIRED", "FAILED"}:
-        # Preserve operation recovery without a slow network request.
-        return {"available": True, "status": status.lower()}
-
-    comparison = await loop.run_in_executor(None, get_update_comparison)
-    status = await loop.run_in_executor(None, _read_update_status)
-    if status in {"RUNNING", "REBOOT_REQUIRED", "FAILED"}:
-        return {"available": True, "status": status.lower()}
-    comparison["status"] = status.lower()
-    return comparison
-
-
-@app.post("/api/service/{unit}/restart")
-async def api_service_restart(unit: str):
-    cfg = load_config()
-    services = cfg.get("services", [])
-    allowed_units = {
-        str(s.get("unit", "")).strip()
-        for s in services
-        if s.get("unit")
-    }
-    if unit not in allowed_units:
-        raise HTTPException(status_code=404, detail="Service not found")
-
-    try:
-        proc = await asyncio.create_subprocess_exec(
-            "systemctl", "restart", unit,
-            stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        _, stderr = await proc.communicate()
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Failed to restart service: {exc}")
-
-    if proc.returncode != 0:
-        detail = stderr.decode(errors="ignore").strip() or "systemctl restart failed"
-        raise HTTPException(status_code=500, detail=detail)
-
-    return {"ok": True}
-
-
-@app.post("/api/reboot")
-async def api_reboot():
-    loop = asyncio.get_event_loop()
-    await loop.run_in_executor(None, _recover_stale_backup_status)
-    if (
-        await loop.run_in_executor(None, _read_backup_status) == "RUNNING"
-        or await loop.run_in_executor(None, _is_backup_genuinely_running)
-    ):
-        raise HTTPException(
-            status_code=409,
-            detail="Cannot restart while a manual backup is running. Wait for the backup to finish and eject your USB drive first.",
-        )
-    if await loop.run_in_executor(None, _unit_is_running, UPDATE_UNIT):
-        raise HTTPException(
-            status_code=409,
-            detail="Cannot restart while a system update is in progress.",
-        )
-    if await loop.run_in_executor(None, _unit_is_running, REBUILD_UNIT):
-        raise HTTPException(
-            status_code=409,
-            detail="Cannot restart while a system rebuild is in progress.",
-        )
-    try:
-        proc = await asyncio.create_subprocess_exec(
-            "/run/current-system/sw/bin/systemctl", "start", "--no-block", REBOOT_UNIT,
-            stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.DEVNULL,
-        )
-        await proc.wait()
-    except Exception:
-        raise HTTPException(status_code=500, detail="Failed to initiate reboot")
-    return {"ok": True}
-
-
-@app.post("/api/updates/run")
-async def api_updates_run():
-    """Kick off the detached update systemd unit."""
-    loop = asyncio.get_event_loop()
-
-    # Check if the update unit is genuinely running (not just a stale file).
-    # Do NOT call _recover_stale_status() here — it appends to the log file
-    # which causes stale log content to appear in the frontend modal.
-    status = await loop.run_in_executor(None, _read_update_status)
-    if status == "REBOOT_REQUIRED":
-        return {"ok": True, "status": "reboot_required"}
-    if status == "RUNNING":
-        if await loop.run_in_executor(None, _unit_is_running, UPDATE_UNIT):
-            return {"ok": True, "status": "already_running"}
-        # Stale RUNNING — clear it and fall through to the normal flow.
-        _write_update_status("IDLE")
-        try:
-            with open(UPDATE_LOG, "w") as f:
-                f.write("")
-        except OSError:
-            pass
-
-    # Re-read status: a failed update must always be re-runnable.  The update
-    # script puts flake.lock back when it fails, but an update that was killed
-    # outright (power loss) — or one that failed under an older script — can
-    # leave flake.lock advanced with nothing staged, and then the rev-based
-    # check below says "no updates" while the system is still old.
-    persisted_status = await loop.run_in_executor(None, _read_update_status)
-    last_failed = persisted_status == "FAILED"
-
-    available = await loop.run_in_executor(None, check_for_updates)
-    if available is False and not last_failed:  # only block when positively confirmed no updates
-        # Clear stale status/log so they don't contaminate future modal opens.
-        _write_update_status("IDLE")
-        try:
-            with open(UPDATE_LOG, "w") as f:
-                f.write("")
-        except OSError:
-            pass
-        return {"ok": True, "status": "no_updates"}
-
-    # Clear stale status and log BEFORE starting the unit
-    _write_update_status("RUNNING")
-    try:
-        with open(UPDATE_LOG, "w") as f:
-            f.write("")
-    except OSError:
-        pass
-
-    # Reset failed state if any
-    await asyncio.create_subprocess_exec(
-        "systemctl", "reset-failed", UPDATE_UNIT,
-        stdout=asyncio.subprocess.DEVNULL,
-        stderr=asyncio.subprocess.DEVNULL,
-    )
-
-    proc = await asyncio.create_subprocess_exec(
-        "systemctl", "start", "--no-block", UPDATE_UNIT,
-        stdout=asyncio.subprocess.DEVNULL,
-        stderr=asyncio.subprocess.DEVNULL,
-    )
-    await proc.wait()
-
-    return {"ok": True, "status": "started"}
-
-
-@app.get("/api/updates/status")
-async def api_updates_status(offset: int = 0):
-    """Poll endpoint: reads status file + log file.
-
-    If the status file says RUNNING but the systemd unit is no longer active
-    (e.g. the hub was restarted mid-update), correct the stale state before
-    returning so the frontend is never permanently stuck.
-
-    When recovery is detected (either during this call or at startup), the log
-    is returned from offset 0 so the frontend receives the complete output.
-    """
-    global _update_recovery_happened
-    loop = asyncio.get_event_loop()
-
-    status = await loop.run_in_executor(None, _read_update_status)
-
-    use_full_log = False
-
-    # Detect and correct stale RUNNING state on every poll.
-    if status == "RUNNING":
-        corrected = await loop.run_in_executor(
-            None, _recover_stale_status, UPDATE_STATUS, UPDATE_LOG, UPDATE_UNIT
-        )
-        if corrected:
-            use_full_log = True
-        status = await loop.run_in_executor(None, _read_update_status)
-
-    # Honour a recovery that happened at server startup (stale RUNNING corrected
-    # before the frontend had a chance to reconnect).
-    if _update_recovery_happened:
-        use_full_log = True
-        _update_recovery_happened = False
-
-    effective_offset = 0 if use_full_log else offset
-    new_log, new_offset = await loop.run_in_executor(None, _read_log, effective_offset)
-
-    running = (status == "RUNNING")
-    result = "pending" if running else status.lower()
-
-    return {
-        "running": running,
-        "result": result,
-        "log": new_log,
-        "offset": new_offset,
-    }
-
-
-# ── Tech Support endpoints ────────────────────────────────────────
-
-@app.get("/api/support/status")
-async def api_support_status():
-    """Check if tech support SSH access is currently enabled."""
-    _require_support_role()
-    loop = asyncio.get_event_loop()
-    active = await loop.run_in_executor(None, _is_support_active)
-    sshd_enabled = await loop.run_in_executor(None, _is_sshd_feature_enabled)
-    session = await loop.run_in_executor(None, _get_support_session_info)
-    unlock_info = await loop.run_in_executor(None, _get_wallet_unlock_info)
-    wallet_unlocked = bool(unlock_info)
-    return {
-        "active": active,
-        "sshd_enabled": sshd_enabled,
-        "enabled_at": session.get("enabled_at"),
-        "enabled_at_human": session.get("enabled_at_human"),
-        "wallet_protected": session.get("wallet_protected", False),
-        "acl_applied": session.get("acl_applied", False),
-        "protected_paths": session.get("protected_paths", []),
-        "wallet_unlocked": wallet_unlocked,
-        "wallet_unlocked_until": unlock_info.get("expires_at") if wallet_unlocked else None,
-        "wallet_unlocked_until_human": unlock_info.get("expires_at_human") if wallet_unlocked else None,
-    }
-
-
-class SupportEnableRequest(BaseModel):
-    ssh_public_key: str
-
-
-@app.post("/api/support/enable")
-async def api_support_enable(req: SupportEnableRequest):
-    """Install a per-session SSH public key for the restricted support account.
-
-    The caller must supply a validated Ed25519 or ECDSA public key.  The key
-    is installed only for the ``sovran-support`` restricted user; root's
-    ``authorized_keys`` is never modified.  SSH must be enabled first.
-    """
-    _require_support_role()
-    # Validate the submitted public key before doing anything else
-    try:
-        validated_key = _validate_ssh_pubkey(req.ssh_public_key)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=f"Invalid SSH public key: {exc}")
-
-    loop = asyncio.get_event_loop()
-
-    # Gate: SSH feature must be enabled before support can be activated
-    sshd_on = await loop.run_in_executor(None, _is_sshd_feature_enabled)
-    if not sshd_on:
-        raise HTTPException(
-            status_code=400,
-            detail="SSH must be enabled first. Please enable SSH Remote Access, then try again.",
-        )
-
-    ok = await loop.run_in_executor(None, _enable_support, validated_key)
-    if not ok:
-        raise HTTPException(status_code=500, detail="Failed to enable support access")
-    return {"ok": True, "message": "Support access enabled"}
-
-
-@app.post("/api/support/disable")
-async def api_support_disable():
-    """Remove the Sovran support SSH key and end the session."""
-    _require_support_role()
-    loop = asyncio.get_event_loop()
-    ok = await loop.run_in_executor(None, _disable_support)
-    if not ok:
-        raise HTTPException(status_code=500, detail="Failed to disable support access")
-
-    # Verify it's actually gone
-    verified = await loop.run_in_executor(None, _verify_support_removed)
-    return {"ok": True, "verified": verified, "message": "Support access removed and verified"}
-
-
-class WalletUnlockRequest(BaseModel):
-    duration: int = WALLET_UNLOCK_DURATION_DEFAULT  # seconds
-
-
-@app.post("/api/support/wallet-unlock")
-async def api_support_wallet_unlock(req: WalletUnlockRequest):
-    """Grant the support user time-limited access to wallet directories.
-
-    Removes the deny ACL for the support user on all protected wallet paths.
-    Access is automatically revoked when the timer expires (checked lazily on
-    next status call) or when the support session is ended.
-    """
-    _require_support_role()
-
-    loop = asyncio.get_event_loop()
-    active = await loop.run_in_executor(None, _is_support_active)
-    if not active:
-        raise HTTPException(status_code=400, detail="No active support session")
-
-    duration = max(300, min(req.duration, 14400))  # clamp: 5 min – 4 hours
-    expires_at = time.time() + duration
-    expires_human = time.strftime("%Y-%m-%d %H:%M:%S %Z", time.localtime(expires_at))
-
-    # Remove ACL restrictions
-    await loop.run_in_executor(None, _revoke_wallet_acls)
-
-    unlock_info = {
-        "unlocked_at": time.time(),
-        "expires_at": expires_at,
-        "expires_at_human": expires_human,
-        "duration": duration,
-    }
-    os.makedirs(os.path.dirname(WALLET_UNLOCK_FILE), exist_ok=True)
-    with open(WALLET_UNLOCK_FILE, "w") as f:
-        json.dump(unlock_info, f)
-
-    _log_support_audit(
-        "WALLET_UNLOCKED",
-        f"duration={duration}s expires={expires_human}",
-    )
-    return {
-        "ok": True,
-        "expires_at": expires_at,
-        "expires_at_human": expires_human,
-        "message": f"Wallet access granted for {duration // 60} minutes",
-    }
-
-
-@app.post("/api/support/wallet-lock")
-async def api_support_wallet_lock():
-    """Revoke wallet access and re-apply ACL protections."""
-    _require_support_role()
-    loop = asyncio.get_event_loop()
-
-    try:
-        os.remove(WALLET_UNLOCK_FILE)
-    except FileNotFoundError:
-        pass
-
-    await loop.run_in_executor(None, _apply_wallet_acls)
-    _log_support_audit("WALLET_LOCKED", "user-initiated")
-    return {"ok": True, "message": "Wallet access revoked"}
-
-
-@app.get("/api/support/audit-log")
-async def api_support_audit_log(limit: int = 100):
-    """Return the last N lines of the support audit log."""
-    _require_support_role()
-    limit = max(1, min(limit, 500))
-    loop = asyncio.get_event_loop()
-    lines = await loop.run_in_executor(None, _get_support_audit_log, limit)
-    return {"entries": lines}
+# ── Updates, Guarded Reboot & Tech Support endpoints ─────────────
+app.include_router(_updates_router.bind(_sys.modules[__name__]))
+app.include_router(_support_router.bind(_sys.modules[__name__]))
 
 
 # ── Backup endpoints ──────────────────────────────────────────────
@@ -4099,254 +3001,8 @@ app.include_router(
 )
 
 
-# ── Feature Manager endpoints ─────────────────────────────────────
-
-@app.get("/api/features")
-async def api_features():
-    """Return all toggleable features with current state and domain requirements."""
-    loop = asyncio.get_event_loop()
-    overrides, nostr_pubkey, *_ = await loop.run_in_executor(None, _read_hub_overrides)
-
-    ssl_email_path = os.path.join(DOMAINS_DIR, "sslemail")
-    ssl_email_configured = os.path.exists(ssl_email_path)
-
-    role = load_config().get("role", "server_plus_desktop")
-    allowed_features = ROLE_FEATURES.get(role)
-    registry = [
-        f for f in FEATURE_REGISTRY
-        if not f.get("modal_only")
-        and (allowed_features is None or f["id"] in allowed_features)
-    ]
-
-    features = []
-    for feat in registry:
-        feat_id = feat["id"]
-
-        # Determine enabled state:
-        # 1. Check custom.nix Hub Managed section first (explicit hub toggle)
-        # 2. Fall back to config.json services (features enabled in custom.nix)
-        if feat_id in overrides:
-            enabled = overrides[feat_id]
-        else:
-            config_state = _is_feature_enabled_in_config(feat_id)
-            if config_state is not None:
-                enabled = config_state
-            else:
-                enabled = False
-
-        domain_name = feat.get("domain_name")
-        domain_configured = True
-        if domain_name:
-            domain_path = os.path.join(DOMAINS_DIR, domain_name)
-            try:
-                with open(domain_path, "r") as f:
-                    domain_configured = bool(f.read(256).strip())
-            except OSError:
-                domain_configured = False
-
-        extra_fields = []
-        for ef in feat.get("extra_fields", []):
-            ef_copy = dict(ef)
-            if ef["id"] == "nostr_pubkey":
-                ef_copy["current_value"] = _hex_to_npub(nostr_pubkey or "") or nostr_pubkey or ""
-            extra_fields.append(ef_copy)
-
-        entry: dict = {
-            "id": feat_id,
-            "name": feat["name"],
-            "description": feat["description"],
-            "category": feat["category"],
-            "enabled": enabled,
-            "needs_domain": feat.get("needs_domain", False),
-            "domain_configured": domain_configured,
-            "domain_name": domain_name,
-            "needs_ddns": feat.get("needs_ddns", False),
-            "extra_fields": extra_fields,
-            "conflicts_with": feat.get("conflicts_with", []),
-            "port_requirements": feat.get("port_requirements", []),
-        }
-        if "requires" in feat:
-            entry["requires"] = feat["requires"]
-        features.append(entry)
-
-    return {"features": features, "ssl_email_configured": ssl_email_configured}
-
-
-class FeatureToggleRequest(BaseModel):
-    feature: str
-    enabled: bool
-    extra: dict = {}
-
-
-@app.post("/api/features/toggle")
-async def api_features_toggle(req: FeatureToggleRequest):
-    """Enable or disable a feature and trigger a system rebuild."""
-    feat_meta = next((f for f in FEATURE_REGISTRY if f["id"] == req.feature), None)
-    if not feat_meta:
-        raise HTTPException(status_code=404, detail="Feature not found")
-
-    # Enforce the per-role allowlist server-side too. On Desktop Only this
-    # rejects "sshd" (SSH Remote Access) even if a crafted request tries to
-    # toggle it directly, and keeps any stale Hub override from being written.
-    role = load_config().get("role", "server_plus_desktop")
-    allowed_features = ROLE_FEATURES.get(role)
-    if allowed_features is not None and req.feature not in allowed_features:
-        raise HTTPException(
-            status_code=404,
-            detail=f"Feature '{req.feature}' is not available on this role.",
-        )
-
-    loop = asyncio.get_event_loop()
-    features, nostr_pubkey, cur_tz, cur_locale = await loop.run_in_executor(None, _read_hub_overrides)
-
-    if req.enabled:
-        # Onion-address advertising is only meaningful while the Bitcoin Core
-        # service is enabled. The control is shown in that service's modal, but
-        # enforce the dependency server-side as well.
-        if req.feature == "bitcoin-tor-gossip":
-            bitcoin_core_enabled = any(
-                svc.get("unit") == "bitcoind.service"
-                and svc.get("icon") == "bitcoin-core"
-                and bool(svc.get("enabled", False))
-                for svc in load_config().get("services", [])
-            )
-            if not bitcoin_core_enabled:
-                raise HTTPException(
-                    status_code=400,
-                    detail="Enable the Bitcoin service before advertising its Tor IBD service.",
-                )
-
-        # Element-calling requires matrix domain
-        if req.feature == "element-calling":
-            if not os.path.exists(os.path.join(DOMAINS_DIR, "matrix")):
-                raise HTTPException(
-                    status_code=400,
-                    detail=(
-                        "Element Calling requires a Matrix domain to be configured. "
-                        "Element Calling requires a Matrix domain to be configured. Please configure it through the Sovran Hub web interface."
-                    ),
-                )
-
-        # Domain requirement check
-        if feat_meta.get("needs_domain") and feat_meta.get("domain_name"):
-            domain_path = os.path.join(DOMAINS_DIR, feat_meta["domain_name"])
-            if not os.path.exists(domain_path):
-                return JSONResponse(
-                    status_code=400,
-                    content={
-                        "error": "domain_required",
-                        "domain_name": feat_meta["domain_name"],
-                    },
-                )
-
-        # nostr-rs-relay requires the operator pubkey for the write whitelist.
-        # Users paste their npub1... (what Nostr clients show); the Hub converts it to hex.
-        if req.feature == "nostr-rs-relay":
-            pubkey = (req.extra or {}).get("nostr_pubkey", "").strip()
-            if pubkey:
-                normalized = _nostr_key_to_hex(pubkey)
-                if normalized is None:
-                    raise HTTPException(status_code=400, detail="Invalid Nostr public key (paste your npub1... key)")
-                nostr_pubkey = normalized
-            elif not nostr_pubkey:
-                raise HTTPException(status_code=400, detail="nostr_pubkey is required for Nostr Relay")
-
-        # Auto-disable conflicting features
-        for conflict_id in feat_meta.get("conflicts_with", []):
-            features[conflict_id] = False
-
-        features[req.feature] = True
-    else:
-        # Disabling SSH must also end any active Tech Support session: the
-        # support key is only usable over SSH, so it must not outlive the
-        # service. Revoke it now (before the rebuild) so access is cut
-        # immediately rather than after the rebuild completes.
-        if req.feature == "sshd":
-            await loop.run_in_executor(None, _revoke_support_for_sshd_disable)
-        features[req.feature] = False
-
-    # Persist any extra fields (nostr_pubkey — stored as hex)
-    new_pubkey = (req.extra or {}).get("nostr_pubkey", "").strip()
-    if new_pubkey:
-        normalized = _nostr_key_to_hex(new_pubkey)
-        if normalized is None:
-            raise HTTPException(status_code=400, detail="Invalid Nostr public key (paste your npub1... key)")
-        nostr_pubkey = normalized
-        try:
-            os.makedirs(os.path.dirname(NOSTR_PUBKEY_FILE), exist_ok=True)
-            with open(NOSTR_PUBKEY_FILE, "w") as f:
-                f.write(nostr_pubkey)
-        except OSError:
-            pass
-
-    await loop.run_in_executor(None, _write_hub_overrides, features, nostr_pubkey, cur_tz, cur_locale)
-
-    # When enabling a feature that relies on dynamic DNS, refresh the Njal.la
-    # records right away instead of waiting for the 15-minute timer tick.
-    # The newly enabled service needs DNS pointing at this machine as soon as
-    # the rebuild finishes (cert issuance, reachability).
-    if req.enabled and feat_meta.get("needs_ddns"):
-        await loop.run_in_executor(None, _run_njalla_ddns)
-
-    # Clear the old rebuild log so the frontend doesn't pick up stale results
-    try:
-        open(REBUILD_LOG, "w").close()
-    except OSError:
-        pass
-
-    # Queue the unit for auto-start once the rebuild succeeds
-    unit_to_start = FEATURE_SERVICE_MAP.get(req.feature)
-    if req.enabled and unit_to_start is not None:
-        with _pending_service_starts_lock:
-            _pending_service_starts.add(unit_to_start)
-
-    # Start the rebuild service
-    await asyncio.create_subprocess_exec(
-        "systemctl", "reset-failed", REBUILD_UNIT,
-        stdout=asyncio.subprocess.DEVNULL,
-        stderr=asyncio.subprocess.DEVNULL,
-    )
-    proc = await asyncio.create_subprocess_exec(
-        "systemctl", "start", "--no-block", REBUILD_UNIT,
-        stdout=asyncio.subprocess.DEVNULL,
-        stderr=asyncio.subprocess.DEVNULL,
-    )
-    await proc.wait()
-
-    return {"ok": True, "status": "rebuilding"}
-
-
-@app.get("/api/rebuild/status")
-async def api_rebuild_status(offset: int = 0):
-    """Poll endpoint for rebuild progress."""
-    loop = asyncio.get_event_loop()
-    status = await loop.run_in_executor(None, _read_rebuild_status)
-    new_log, new_offset = await loop.run_in_executor(None, _read_rebuild_log, offset)
-    running = status == "RUNNING"
-    result = "pending" if running else status.lower()
-
-    # Auto-start any services that were just enabled by a feature toggle
-    if result == "success":
-        with _pending_service_starts_lock:
-            units_to_start = set(_pending_service_starts)
-            _pending_service_starts.clear()
-        for unit in units_to_start:
-            try:
-                proc = await asyncio.create_subprocess_exec(
-                    "systemctl", "start", unit,
-                    stdout=asyncio.subprocess.DEVNULL,
-                    stderr=asyncio.subprocess.DEVNULL,
-                )
-                await proc.wait()
-            except Exception:
-                pass
-
-    return {
-        "running": running,
-        "result": result,
-        "log": new_log,
-        "offset": new_offset,
-    }
+# ── Feature Manager & Rebuild endpoints ──────────────────────────
+app.include_router(_features_router.bind(_sys.modules[__name__]))
 
 
 # ── Domain endpoints ──────────────────────────────────────────────

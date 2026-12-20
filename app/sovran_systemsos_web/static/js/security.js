@@ -59,7 +59,7 @@ function openSecurityModal() {
       '<div class="security-section">' +
         '<h3 class="security-section-title">Verify System Integrity</h3>' +
         '<p class="security-section-desc">' +
-          'Your Sovran_SystemsOS is built with NixOS \u2014 a system designed for complete transparency ' +
+          'Your SovranOS is built with NixOS \u2014 a system designed for complete transparency ' +
           'and reproducibility. Every piece of software on this machine is built from publicly auditable ' +
           'source code and verified using cryptographic hashes.' +
         '</p>' +

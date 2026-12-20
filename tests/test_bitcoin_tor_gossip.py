@@ -55,9 +55,10 @@ class TestBitcoinTorGossipHubWiring(unittest.TestCase):
         self.assertTrue(any("bandwidth" in detail for detail in feature["details"]))
 
     def test_backend_rejects_gossip_without_bitcoin_service(self):
+        features_source = _read("app", "sovran_systemsos_web", "routers", "features.py")
         self.assertIn(
             "Enable the Bitcoin service before advertising its Tor IBD service.",
-            self.server_source,
+            features_source,
         )
 
     def test_core_modal_renders_and_controls_the_option(self):

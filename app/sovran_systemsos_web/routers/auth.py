@@ -1,0 +1,166 @@
+"""Authentication, session login/logout, and HTML page router for The Sovran Hub."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+from typing import Any
+
+from fastapi import APIRouter, HTTPException
+from fastapi.requests import Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from pydantic import BaseModel
+
+router = APIRouter()
+
+_srv: Any = None
+SESSION_COOKIE_NAME = "hub_session"
+MANUAL_LOGOUT_COOKIE_NAME = "hub_manual_logout"
+SESSION_MAX_AGE = 86400
+
+
+def bind(server_module: Any) -> APIRouter:
+    """Bind the router to the owning server module and return the router."""
+    global _srv
+    _srv = server_module
+    return router
+
+
+class LoginRequest(BaseModel):
+    password: str
+
+
+def _destroy_session(token: str) -> None:
+    _srv._destroy_session(token)
+
+
+@router.get("/login", response_class=HTMLResponse)
+async def login_page(request: Request):
+    return _srv.templates.TemplateResponse(
+        request=request,
+        name="login.html",
+        context={
+            "asset_version": _srv.ASSET_VERSION,
+        },
+    )
+
+
+@router.get("/auto-login")
+async def auto_login_redirect(request: Request):
+    """Localhost-only auto-login: create a session, set the cookie, and redirect to /.
+
+    Only requests from 127.0.0.1 or ::1 are accepted so that remote clients on
+    the LAN cannot bypass the password prompt by navigating to this URL.
+    """
+    client_ip = request.client.host if request.client else "unknown"
+    if client_ip not in ("127.0.0.1", "::1"):
+        raise HTTPException(status_code=403, detail="Forbidden")
+    token = _srv._create_session()
+    response = RedirectResponse(url="/", status_code=303)
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=token,
+        max_age=SESSION_MAX_AGE,
+        httponly=True,
+        samesite="lax",
+        secure=False,  # LAN-only appliance; no TLS on the Hub port
+    )
+    response.delete_cookie(key=MANUAL_LOGOUT_COOKIE_NAME)
+    return response
+
+
+@router.post("/api/login")
+async def api_login(req: LoginRequest, request: Request):
+    """Validate the Hub password and issue a session cookie."""
+    client_ip = request.client.host if request.client else "unknown"
+    loop = asyncio.get_event_loop()
+
+    if _srv._is_locked_out(client_ip):
+        remaining = int(_srv._login_throttle.remaining_lockout(client_ip) // 60) + 1
+        raise HTTPException(
+            status_code=429,
+            detail=f"Too many failed attempts. Try again in about {remaining} minute(s).",
+        )
+
+    ok = await loop.run_in_executor(None, _srv._check_password, req.password)
+    if not ok:
+        await loop.run_in_executor(None, _srv._record_failure, client_ip)
+        raise HTTPException(status_code=401, detail="Incorrect password")
+
+    _srv._login_throttle.clear(client_ip)
+    token = _srv._create_session()
+    response = JSONResponse({"ok": True})
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=token,
+        max_age=SESSION_MAX_AGE,
+        httponly=True,
+        samesite="lax",
+        secure=False,  # LAN-only appliance; no TLS on the Hub port
+    )
+    response.delete_cookie(key=MANUAL_LOGOUT_COOKIE_NAME)
+    return response
+
+
+@router.post("/api/logout")
+async def api_logout(request: Request):
+    """Destroy the session."""
+    token = request.cookies.get(SESSION_COOKIE_NAME)
+    if token:
+        _destroy_session(token)
+    response = JSONResponse({"ok": True})
+    response.delete_cookie(key=SESSION_COOKIE_NAME)
+    response.delete_cookie(key=MANUAL_LOGOUT_COOKIE_NAME)
+    return response
+
+
+def _get_sovran_version(fallback: bool = True) -> str | None:
+    """Read the OS version to display in the Hub header."""
+    try:
+        version = _srv.load_config().get("sovran_version")
+        if version and str(version).strip().lower() != "dev":
+            return str(version).strip().lstrip("vV")
+    except Exception:
+        pass
+
+    pkg_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    for candidate in (
+        "/etc/nixos/VERSION",
+        os.path.join(pkg_dir, "VERSION"),
+        "VERSION",
+    ):
+        try:
+            with open(candidate, "r") as f:
+                version = f.read().strip().lstrip("vV")
+                if version and version.lower() != "dev":
+                    return version
+        except (FileNotFoundError, OSError):
+            continue
+
+    return "1.0.0" if fallback else None
+
+
+@router.get("/", response_class=HTMLResponse)
+async def index(request: Request):
+    sovran_version = _get_sovran_version()
+    return _srv.templates.TemplateResponse(
+        request=request,
+        name="index.html",
+        context={
+            "asset_version": _srv.ASSET_VERSION,
+            "sovran_version": sovran_version,
+        },
+    )
+
+
+@router.get("/onboarding", response_class=HTMLResponse)
+async def onboarding(request: Request):
+    _srv._ensure_onboarding_reopened_for_migration()
+    return _srv.templates.TemplateResponse(
+        request=request,
+        name="onboarding.html",
+        context={
+            "asset_version": _srv.ASSET_VERSION,
+            "onboarding_js_hash": _srv._ONBOARDING_JS_HASH,
+        },
+    )

@@ -290,7 +290,7 @@
     } else if (!upd) {
       /* First check hasn't returned yet — never claim "up to date" before
          a check has actually completed */
-      updTitle = "Checking for updates"; updSub = "Comparing with the latest Sovran_SystemsOS release"; updChip = "chip-green";
+      updTitle = "Checking for updates"; updSub = "Comparing with the latest SovranOS release"; updChip = "chip-green";
     } else {
       /* Updates are applied by the user, not automatically — the card must
          not imply the OS updates itself */

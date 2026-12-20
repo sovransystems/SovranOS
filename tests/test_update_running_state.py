@@ -73,16 +73,21 @@ class Harness:
             harness.status_writes.append(status)
             harness.update_status = status
 
-        wanted = {"_unit_is_running", "api_reboot", "api_updates_run"}
-        source = ast.parse(SERVER.read_text())
+        wanted_server = {"_unit_is_running"}
+        wanted_updates = {"api_reboot", "api_updates_run"}
         body = []
-        for node in source.body:
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name in wanted:
+        for node in ast.parse(SERVER.read_text()).body:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name in wanted_server:
                 node.decorator_list = []
                 body.append(node)
             elif isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "_UNIT_RUNNING_STATES":
                 body.append(node)
-        assert {n.name for n in body if hasattr(n, "name")} == wanted
+        updates_path = ROOT / "app/sovran_systemsos_web/routers/updates.py"
+        for node in ast.parse(updates_path.read_text()).body:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name in wanted_updates:
+                node.decorator_list = []
+                body.append(node)
+        assert {n.name for n in body if hasattr(n, "name")} == (wanted_server | wanted_updates)
 
         self.ns = {
             "asyncio": fake_asyncio, "sysctl": sysctl, "HTTPException": HTTPException,

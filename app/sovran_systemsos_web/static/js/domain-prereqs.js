@@ -1,4 +1,4 @@
-/* Sovran_SystemsOS Hub — Shared domain and router instructions.
+/* SovranOS Hub — Shared domain and router instructions.
 
    This is the single source of truth for the simple setup guidance shown in:
 
@@ -29,17 +29,17 @@ function renderDomainNeedsHtml(opts) {
     html += "<p><strong>Put your BTCPay Server online</strong></p>";
     html += "<p>Let people donate Bitcoin, pay you, or visit your online store.</p>";
     html += "<p>BTCPay Server needs a domain so people can reach it. "
-      + "Sovran_SystemsOS walks you through getting your domain from "
+      + "SovranOS walks you through getting your domain from "
       + '<a href="https://njal.la" target="_blank" rel="noopener noreferrer" style="color:var(--accent-color);">Njal.la</a>'
       + " and connecting it. Just follow the steps below.</p>";
   } else if (serviceName) {
     html += "<p>To make <strong>" + dpEsc(serviceName) + "</strong> available outside your home, it needs a domain.</p>";
-    html += "<p>Sovran_SystemsOS walks you through getting your domain from "
+    html += "<p>SovranOS walks you through getting your domain from "
       + '<a href="https://njal.la" target="_blank" rel="noopener noreferrer" style="color:var(--accent-color);">Njal.la</a>'
       + " and connecting it. Just follow the steps below.</p>";
   } else {
     html += "<p>Your domain is the address people use to reach your services on the internet.</p>";
-    html += "<p>Sovran_SystemsOS walks you through getting your domain from "
+    html += "<p>SovranOS walks you through getting your domain from "
       + '<a href="https://njal.la" target="_blank" rel="noopener noreferrer" style="color:var(--accent-color);">Njal.la</a>'
       + " and connecting your services. Just follow the steps below.</p>";
   }
