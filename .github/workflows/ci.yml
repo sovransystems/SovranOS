@@ -94,15 +94,21 @@ jobs:
             echo "Evaluating role: ${role}"
             nix eval --impure --raw --expr "
               let
-                flake = builtins.getFlake (toString ./.);
+                flake = builtins.getFlake (\"path:\" + toString ./.);
                 nixpkgs = flake.inputs.nixpkgs;
                 eval = nixpkgs.lib.nixosSystem {
-                  system = \"x86_64-linux\";
                   modules = [
+                    { nixpkgs.hostPlatform = \"x86_64-linux\"; }
                     flake.nixosModules.SovranOS
                     {
-                      boot.loader.grub.device = \"nodev\";
-                      fileSystems.\"/\".device = \"/dev/disk/by-label/nixos\";
+                      fileSystems.\"/\" = {
+                        device = \"/dev/disk/by-label/nixos\";
+                        fsType = \"ext4\";
+                      };
+                      fileSystems.\"/boot/efi\" = {
+                        device = \"/dev/disk/by-label/EFI\";
+                        fsType = \"vfat\";
+                      };
                       sovran_systemsOS.roles = {
                         desktop = \"${role}\" == \"desktop\";
                         node = \"${role}\" == \"node\";
@@ -123,5 +129,5 @@ jobs:
 
       - name: Evaluate Matrix Synapse Pillow CVE floor check
         run: |
-          NIXPKGS_PATH=$(nix eval --raw .#inputs.nixpkgs.outPath)
+          NIXPKGS_PATH=$(nix eval --impure --raw --expr '(builtins.getFlake ("path:" + toString ./.)).inputs.nixpkgs.outPath')
           NIXPKGS="$NIXPKGS_PATH" nix-instantiate --eval --strict --json tests/pillow-security-eval.nix -A check
