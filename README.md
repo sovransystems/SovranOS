@@ -1,236 +1,165 @@
 <div align="center">
 
-<img src="iso/assets/sovran-hub-icon.svg" alt="Sovran Systems logo" width="160" />
+<img src="iso/assets/sovran-hub-icon.svg" alt="SovranOS logo" width="144" />
 
-# Sovran_SystemsOS
+# SovranOS
 
-### Bitcoin sovereignty. Sovereign computing. One system.
+### The Docker-free, reproducible Bitcoin & self-hosting OS built on NixOS.
 
-Sovran_SystemsOS is a free and open-source operating system built on
-[NixOS](https://nixos.org) for **Bitcoin self-custody** and **sovereign
-computing**. Every installation starts with a private desktop and
-[Sparrow Wallet](https://sparrowwallet.com), [Bisq](https://bisq.network),
-and [Bisq 2](https://github.com/bisq-network/bisq2) ready from the first
-boot — and scales into your own Bitcoin node, Lightning stack, private cloud,
-and communications server when you are ready.
+**Atomic upgrades. Instant rollbacks. Zero containers. 100% AGPL-3.0 open source.**
+
+[![CI](https://github.com/sovransystems/SovranOS/actions/workflows/ci.yml/badge.svg)](https://github.com/sovransystems/SovranOS/actions/workflows/ci.yml)
+[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL%203.0-blue.svg)](LICENSE)
 
 [Website](https://sovransystems.com) ·
-[GitHub](https://github.com/naturallaw777/Sovran_SystemsOS) ·
 [Download ISO](https://downloads.sovransystems.com/Sovran_SystemsOS-1.2.9.iso) ·
 [Verify SHA-256](https://downloads.sovransystems.com/Sovran_SystemsOS-1.2.9.iso.sha256) ·
-[Install Guide](#install-sovran_systemsos) ·
+[Quickstart](#install-sovranos) ·
+[Why NixOS vs. Docker](#why-sovranos) ·
+[Discussions](https://github.com/sovransystems/SovranOS/discussions) ·
 [Build from Source](#build-from-source)
 
-<img src="assets/desktop-screenshot.webp" alt="Sovran_SystemsOS private Bitcoin desktop" width="800" />
+<img src="assets/sovran-hub-screenshot.webp" alt="The Sovran Hub — manage your Bitcoin node and self-hosted services from one screen" width="800" />
 
-*Bitcoin sovereignty from the first boot.*
+*Declarative NixOS infrastructure under the hood. One browser dashboard on top.*
 
 </div>
 
-> **📌 Branch note:** Active development happens on
-> [GitHub `main`](https://github.com/naturallaw777/Sovran_SystemsOS) and Gitea
-> `staging-dev`. Audited, release-ready builds live on
-> [Gitea `stable`](https://git.sovransystems.com/Sovran_Systems/Sovran_SystemsOS).
+> **Renamed from `Sovran_SystemsOS` → `SovranOS`.** Existing installations continue upgrading seamlessly — legacy flake outputs and NixOS module aliases remain supported.
+> **Sovereign mirror:** Primary development, issues, and discussions live here on [GitHub](https://github.com/sovransystems/SovranOS), mirrored to our self-hosted [Gitea](https://git.sovransystems.com/Sovran_Systems/Sovran_SystemsOS).
 
 ---
 
 ## Contents
 
-- [What is included](#what-is-included)
-- [Three modes](#three-modes)
+- [Why SovranOS?](#why-sovranos)
+- [Choose Your Role](#choose-your-role)
+- [What Is Included](#what-is-included)
 - [The Hub](#the-hub)
-- [Install Sovran_SystemsOS](#install-sovran_systemsos)
-- [For developers](#for-developers)
-- [Security](#security)
+- [Install SovranOS](#install-sovranos)
+- [For Developers & NixOS Users](#for-developers--nixos-users)
+- [Security & Threat Model](#security--threat-model)
 - [Acknowledgements](#acknowledgements)
 - [License & Contributing](#license--contributing)
 
 ---
 
-## What is included
+## Why SovranOS?
 
-Other projects solve one piece of the puzzle — a wallet distribution, a node-in-a-box,
-or a self-hosting stack. Sovran_SystemsOS brings them together on a reproducible,
-auditable NixOS foundation controlled from one place.
+Most Bitcoin node and home-server OSes wrap dozens of opaque Docker images around a mutable Linux host. When an update goes sideways, you're left debugging broken containers over SSH.
 
-- **Bitcoin & Lightning** — [Bitcoin Core](https://bitcoin.org),
-  [Electrs](https://github.com/romanz/electrs), [Tor](https://www.torproject.org),
-  [LND](https://github.com/lightningnetwork/lnd),
-  [Ride The Lightning](https://github.com/Ride-The-Lightning/RTL), built-in
-  Lightning Wallet Connections (NWC) managed in The Hub,
-  [BTCPay Server](https://btcpayserver.org), Sparrow Wallet,
-  Bisq, and Bisq 2. QR setup for wallet-to-node connections to [Zeus](https://zeusln.com/) and optional
-  [Mempool](https://github.com/mempool/mempool) explorer.
-- **Private communications** — [Matrix Synapse](https://github.com/element-hq/synapse)
-  and [Element](https://element.io), optional audio/video calling via
-  [LiveKit](https://livekit.io), and an optional
-  [nostr-rs-relay](https://git.sr.ht/~gheartsfield/nostr-rs-relay) Nostr relay.
-- **Private cloud & web** — [Nextcloud](https://nextcloud.com) (files,
-  calendars, contacts), [Vaultwarden](https://github.com/dani-garcia/vaultwarden)
-  passwords, [WordPress](https://wordpress.org), [Caddy](https://caddyserver.com)
-  reverse proxy, and optional remote desktop.
-- **Everyday desktop** — [GNOME](https://www.gnome.org),
-  [Brave Origin](https://brave.com/origin/) and
-  [Firefox](https://www.mozilla.org/firefox), office and administration tools,
-  plus [Mullvad VPN](https://mullvad.net) on the Desktop mode.
+**SovranOS is built differently — natively on [NixOS](https://nixos.org) flakes:**
 
-> Sovran_SystemsOS provides tools for self-custody and peer-to-peer Bitcoin use.
-> You remain responsible for protecting your keys and verifying backups.
+- **Zero Docker sprawl** — Every service runs natively with strict systemd sandboxing, isolated service accounts, and pinned flake inputs.
+- **Atomic upgrades & one-command rollbacks** — Every OS generation is immutable and reproducible. If an update ever misbehaves, roll back to the previous known-good boot in seconds.
+- **Automatic PostgreSQL major upgrades** — Database migrations run automatically via a pre-start gate during upgrades — no manual `pg_upgrade` surgery.
+- **Bitcoin-grade defaults** — Built on our standalone [`Sovran_Bitcoin`](https://github.com/sovransystems/Sovran_Bitcoin) flake (adapted from `nix-bitcoin`) with Tor enforcement, zero-fetch Nix-native Nostr Wallet Connect (`sovran-nwc`), and automatic wallet-to-node wiring.
+- **Genuinely Free Software (AGPL-3.0)** — No source-available commercial lock-in, no telemetry, and full reproducibility from source.
+
+### How SovranOS compares to Start9 and Umbrel
+
+| | **SovranOS** | **Start9 (StartOS)** | **Umbrel** |
+| :--- | :--- | :--- | :--- |
+| **Foundation** | Native **NixOS Flake** (declarative, zero Docker) | Hardened Debian + isolated containers | Debian/Ubuntu + Docker Compose |
+| **Upgrades & Rollbacks** | **Atomic OS-level generations + instant rollback** | Manual package upgrades | Automatic / manual container updates |
+| **License** | **AGPL-3.0** (100% FOSS) | Fully open source | Source-available (PolyForm) |
+| **Bitcoin Stack** | Bitcoin Core, Electrs, LND, RTL, BTCPay, Mempool, native NWC, Tor | Bitcoin Core, Electrs/Fulcrum, LND/CLN, BTCPay, Mempool, Tor | Bitcoin Core, Electrs, LND/CLN, BTCPay, Mempool, Tor |
+| **App Model** | Curated, tightly integrated NixOS modules (extensible via `custom.nix`) | Curated signed marketplace (~40+ apps) | Large Docker app store (100+ apps) |
+| **Hardware** | x86\_64 (dedicated PC, mini-PC, or VM) | Raspberry Pi, x86\_64, Start9 hardware | Raspberry Pi, x86\_64, Umbrel Home |
+
+*Be honest about trade-offs:* If you want 100+ one-click Docker apps on a Raspberry Pi, Umbrel or Start9 will fit better today. If you want a **Docker-free, reproducible x86\_64 NixOS appliance with atomic rollbacks**, SovranOS is built for you.
 
 ---
 
-## Three modes
+## Choose Your Role
 
-Use Sovran_SystemsOS as your **everyday desktop**, or install it on a dedicated
-machine as a **headless home server** managed from any browser on your local
-network. Every mode shares the NixOS + GNOME base, the Sovran Hub, Sparrow,
-Bisq, and Bisq 2.
+For strong operational security, **keep your dedicated Bitcoin/home server separate from your daily browsing machine** whenever possible. SovranOS lets you install the exact role you need on dedicated hardware:
 
-| Mode | Best for | Included stack | Public exposure |
-|---|---|---|---|
-| **Desktop** | Everyday computing & modest hardware | Sparrow, Bisq, Bisq 2, Tor, and the stock Mullvad VPN app (unconfigured; disable via `services.mullvad-vpn.enable = lib.mkForce false;` in `custom.nix` if unwanted) | **None.** Publishes nothing on your LAN or the internet; ships with no SSH daemon. |
-| **Node** | Running and verifying your own Bitcoin & Lightning node | Desktop stack (minus Mullvad) + Bitcoin Core, Electrs, LND, RTL, BTCPay Server, optional Mempool, auto-connected wallets, and the **Zeus Connect** mobile QR setup | **LAN & Tor by default.** Exposes your home connection's public IP address only if you enable *Put BTCPay Server Online* or *Lightning Wallet Connections*. |
-| **Server + Desktop** | Full sovereignty over Bitcoin, cloud, chat, and web | Complete Node stack + Nextcloud, Matrix/Element, Vaultwarden, WordPress, and Caddy domains | **Public internet** (ports 80/443 + Dynamic DNS), so your domain resolves to your home connection's public IP address — a number such as `203.0.113.42`. See [exposure notes](#server--desktop-and-your-home-ip-address). |
+| Role | Best For | Included Stack | Network Exposure |
+| :--- | :--- | :--- | :--- |
+| **Node** *(Recommended for Bitcoiners)* | Dedicated Bitcoin & Lightning node appliance (headless LAN management) | Bitcoin Core, Electrs, Tor, LND, Ride The Lightning, native NWC, BTCPay Server, optional Mempool, Zeus mobile QR setup, auto-connected Sparrow/Bisq | **LAN & Tor by default.** Exposes your home connection's public IP address only if you explicitly enable *Put BTCPay Server Online* or *Lightning Wallet Connections*. |
+| **Server + Desktop** | Dedicated home server for Bitcoin + private cloud, chat, passwords, and web | Complete Node stack + Nextcloud, Matrix Synapse / Element (+ optional LiveKit calling), Vaultwarden, WordPress, optional Nostr relay, Caddy HTTPS | **Public internet** (ports 80/443 + Dynamic DNS), so your domain resolves to your home connection's public IP address — a number such as `203.0.113.42`. See [exposure notes](#server--desktop-and-your-home-ip-address). |
+| **Desktop** | Private everyday Linux workstation with built-in self-custody tools | GNOME desktop, Brave Origin, Firefox, Sparrow Wallet, Bisq, Bisq 2, Tor, and the stock Mullvad VPN app (unconfigured; disable via `services.mullvad-vpn.enable = lib.mkForce false;` in `custom.nix`) | **None.** Publishes nothing on your LAN or the internet; ships with no SSH daemon. |
 
-### Recommended hardware
+### Recommended Hardware
 
-| | **Desktop** | **Node** | **Server + Desktop** |
-|---|---|---|---|
-| **CPU** | 64-bit Intel/AMD (~2018+) | 64-bit Intel/AMD (~3 yrs old or newer) | Same as Node |
-| **RAM** | 16 GB | 16 GB | 32 GB |
-| **Storage** | 256 GB SSD | 500 GB NVMe (OS) + 2 TB NVMe (timechain) | Same as Node |
-| **Network** | Any broadband | Unmetered, ~200 Mbps down / 50 Mbps up | Same as Node + router port forwarding & a domain |
+| | **Node** | **Server + Desktop** | **Desktop** |
+| :--- | :--- | :--- | :--- |
+| **CPU** | 64-bit Intel/AMD (~3 yrs old or newer) | Same as Node | 64-bit Intel/AMD (~2018+) |
+| **RAM** | 16 GB | 32 GB | 16 GB |
+| **Storage** | 500 GB NVMe (OS) + 2 TB NVMe (timechain) | Same as Node | 256 GB SSD |
+| **Network** | Unmetered, ~200 Mbps down / 50 Mbps up | Same as Node + router port forwarding & domain | Any broadband |
+
+*(Single-drive Node installs and zero-config private mesh VPN remote access are top items on our active roadmap — see [Issues](https://github.com/sovransystems/SovranOS/issues) to follow or contribute.)*
 
 ### Server + Desktop and your home IP address
 
-**Server + Desktop publishes services on the public internet, so your domain
-resolves to your home connection's public IP address.** This is what the role is
-for, and it is the same arrangement as any other self-hosted server on a
-residential connection.
+**Server + Desktop publishes services on the public internet, so your domain resolves to your home connection's public IP address.** This is standard for any self-hosted clearnet server on a residential connection.
 
-> **What "home IP address" means.** Your internet provider assigns your router a
-> number, called its public IP address, which looks like `203.0.113.42`. Digit,
-> dot, digit. That number is the whole of what this section is about, and it is
-> the only thing that enabling public services makes visible.
+> **What "home IP address" means.** Your internet provider assigns your router a number, called its public IP address (e.g., `203.0.113.42`). Only your ISP can link that number to a customer account; nothing in a DNS record carries your name or street address.
 
-Enabling public services in **Server + Desktop** (or enabling *Put BTCPay
-Server Online* / *Lightning Wallet Connections* in **Node**) points a
-[Njal.la](https://njal.la) Dynamic DNS record at your home internet connection
-and opens ports 80 and 443 for HTTPS via Caddy. As a result:
+Enabling public services in **Server + Desktop** (or enabling *Put BTCPay Server Online* / *Lightning Wallet Connections* in **Node**) points a [Njal.la](https://njal.la) Dynamic DNS record at your router and opens ports 80 and 443 for automatic HTTPS via Caddy:
 
-- **Your domain's `A` record holds that number.** A DNS lookup returns the
-  digits, which is what lets a browser anywhere in the world find your services.
-  Registrar WHOIS privacy does not change this; DNS records are public by design.
-- **A lookup returns digits, plus the name of the provider that owns them.** An
-  IP lookup service can tell you which internet provider the number belongs to
-  and, from that provider's public registration records, name a broad region
-  such as a city or the provider's service area.
-- **The number belongs to your internet connection, not to you personally.**
-  Only your internet provider can link an address to a customer account, and it does not
-  publish that information. Nothing in a domain record carries a name, a contact
-  detail, or a location.
-- **Open ports receive routine background traffic.** Internet-wide scanners
-  probe 80/443 continuously on every public address, so expect log noise and
-  automated login attempts. Only the enabled services answer, each behind its
-  own authentication, and backends stay bound to loopback.
-- **Your service hostnames are visible in Certificate Transparency logs**
-  (e.g. `vault.yourdomain.com`), because certificates are issued publicly.
-
-Confirm your ISP allows port forwarding and that you can configure your router before choosing Server +
-Desktop. If you would rather not publish your home IP address at all, choose
-**Desktop** or **Node** (with public features left off), or put a reverse proxy
-on a remote host in front of the machine.
+- **Public DNS & Certificate Transparency:** Your domain's `A` record points to your ISP-assigned IP, and service hostnames (e.g., `vault.yourdomain.com`) appear in public Certificate Transparency logs.
+- **Routine internet scanning:** Open ports 80/443 receive automated background probes; only enabled services respond, each behind its own authentication, with backends bound to loopback.
+- **Prerequisite:** Confirm your ISP allows port forwarding (not behind CGNAT) before choosing **Server + Desktop**. If you prefer not to publish your home IP address at all, use **Node** (with public features off), **Desktop**, or front the server with a remote reverse proxy.
 
 <details>
 <summary><strong>How Dynamic DNS & certificates work under the hood</strong></summary>
 
-- You create a Dynamic DNS record at Njal.la and paste its `njal.la` update URL
-  into the Hub.
-- `sovran-ddns-update` updates the record on save, 2 minutes after boot, and
-  every 15 minutes (`modules/core/njalla.nix`).
-- When a domain-backed service is enabled, the firewall opens TCP/UDP 80 and 443
-  so Caddy can obtain public TLS certificates (`modules/core/caddy.nix`). The
-  Hub lists any extra ports required by specific features.
+- Create a Dynamic DNS record at Njal.la and paste its `njal.la` update URL into The Hub.
+- `sovran-ddns-update` updates the record on save, 2 minutes after boot, and every 15 minutes (`modules/core/njalla.nix`).
+- When a domain-backed service is enabled, the firewall opens TCP/UDP 80 and 443 so Caddy can obtain public TLS certificates (`modules/core/caddy.nix`).
 
 </details>
 
 ---
 
-## The Hub
+## What Is Included
 
-The **Sovran Hub** is the built-in control center for your machine — available
-as a desktop app and, on **Node** and **Server + Desktop**, from any browser on
-your local network at `http://sovransystemsos.local:8937` (protected by login
-and restricted to local/LAN addresses).
+- **Bitcoin & Lightning** — [Bitcoin Core](https://bitcoin.org), [Electrs](https://github.com/romanz/electrs), [Tor](https://www.torproject.org), [LND](https://github.com/lightningnetwork/lnd), [Ride The Lightning](https://github.com/Ride-The-Lightning/RTL), built-in Nix-native Lightning Wallet Connections (NWC), [BTCPay Server](https://btcpayserver.org), [Sparrow Wallet](https://sparrowwallet.com), [Bisq](https://bisq.network), [Bisq 2](https://github.com/bisq-network/bisq2), QR setup for [Zeus](https://zeusln.com/), and optional [Mempool](https://github.com/mempool/mempool).
+- **Private Communications** — [Matrix Synapse](https://github.com/element-hq/synapse) & [Element](https://element.io), optional E2E audio/video calling via [LiveKit](https://livekit.io), and optional [`nostr-rs-relay`](https://git.sr.ht/~gheartsfield/nostr-rs-relay).
+- **Private Cloud & Web** — [Nextcloud](https://nextcloud.com) (files, calendars, contacts), [Vaultwarden](https://github.com/dani-garcia/vaultwarden) password vault, [WordPress](https://wordpress.org), [Caddy](https://caddyserver.com) reverse proxy, and optional remote desktop.
+- **Desktop Foundation** — [GNOME](https://www.gnome.org), [Brave Origin](https://brave.com/origin/), [Firefox](https://www.mozilla.org/firefox), and [Mullvad VPN](https://mullvad.net) (Desktop role only).
 
-- Start, stop, and monitor Bitcoin, Lightning, and self-hosted services
-- Toggle system features and configure domains and credentials
-- Run system updates and integrity checks without touching the terminal
-- Grant optional, time-limited **Tech Support** access on Node and Server +
-  Desktop (requires enabling SSH Remote Access, which is off by default;
-  Desktop ships with no SSH or support account — see
-  [`SECURITY.md`](SECURITY.md#restricted-support-access))
-
-<img src="assets/sovran-hub-screenshot.webp" alt="The Sovran Hub welcome dashboard" width="800" />
+> SovranOS provides tools for self-custody and peer-to-peer Bitcoin use. You remain solely responsible for protecting your keys and verifying offline backups.
 
 ---
 
-## Install Sovran_SystemsOS
+## The Hub
 
-> **Want to try it without touching your current PC?** Boot the ISO in a
-> virtual machine (VirtualBox, VMware, QEMU/KVM, or Proxmox) first — expand
-> *Installing in a virtual machine* below for recommended settings. Don't store
-> real funds or sensitive keys in a trial VM.
+The **Sovran Hub** is the built-in control panel — available as a local desktop app and, on **Node** and **Server + Desktop**, from any browser on your local network at `http://sovransystemsos.local:8937` (login-protected and restricted to local/LAN addresses).
 
-These six steps match the install guide on
-[sovransystems.com](https://sovransystems.com/index.html#download) — check your
-hardware, pick your mode, download, verify, flash, boot.
+- Start, stop, and inspect Bitcoin, Lightning, and self-hosted services
+- Toggle features, configure domains/credentials, and connect mobile wallets via QR
+- Apply atomic OS updates and run Nix store integrity checks without touching a terminal
+- Grant optional, time-limited **Tech Support** access on Node and Server + Desktop (requires explicitly enabling SSH Remote Access, which is off by default; Desktop ships with no SSH or support account — see [`SECURITY.md`](SECURITY.md#restricted-support-access))
 
-1. **Check your hardware.** Before you download, make sure your machine meets
-   the requirements for the mode you want to run. **Desktop** has the lowest
-   bar — any modern 64-bit computer will do. **Node** and **Server + Desktop**
-   need more RAM and storage. See [Recommended hardware](#recommended-hardware).
-2. **Choose your install path.** Sovran_SystemsOS has three modes —
-   **Desktop**, **Node**, and **Server + Desktop** — each built for a different
-   level of sovereignty. Know which one you are installing before you sit down;
-   it takes two minutes to read and saves a lot of confusion later. See
-   [Three modes](#three-modes).
-3. **Download the installer:**
+<img src="assets/desktop-screenshot.webp" alt="SovranOS private Bitcoin desktop" width="800" />
+
+---
+
+## Install SovranOS
+
+> **Want to test-drive it safely first?** Boot the ISO in a VM (Proxmox, QEMU/KVM, VirtualBox, or VMware) before wiping hardware — see *Installing in a virtual machine* below. Never put real funds on a trial VM.
+
+1. **Check hardware & pick your role** ([Node, Server + Desktop, or Desktop](#choose-your-role)).
+2. **Download the installer & checksum:**
    - [Sovran_SystemsOS-1.2.9.iso](https://downloads.sovransystems.com/Sovran_SystemsOS-1.2.9.iso)
    - [Sovran_SystemsOS-1.2.9.iso.sha256](https://downloads.sovransystems.com/Sovran_SystemsOS-1.2.9.iso.sha256)
-     (the checksum file)
-4. **Verify the checksum.** After downloading, confirm the file is untampered.
-   Keep both files in the same folder and compare:
-   - **Linux:** `sha256sum Sovran_SystemsOS-1.2.9.iso`
-   - **macOS:** `shasum -a 256 Sovran_SystemsOS-1.2.9.iso`
-   - **Windows (PowerShell):** `Get-FileHash Sovran_SystemsOS-1.2.9.iso`
-
-   Compare the output to the contents of the `.sha256` file — the two values
-   must match exactly. **Stop if they do not.** Copy-paste commands are in the
-   *Checksum verification commands* panel below.
-5. **Flash to USB with [Balena Etcher](https://etcher.balena.io)** — free, and
-   works on Linux, Mac, and Windows. Open Balena Etcher, select
-   `Sovran_SystemsOS-1.2.9.iso`, select your USB drive, and click **Flash**.
-   (Flashing erases the selected USB drive.)
-6. **Boot and install.** Insert the USB, restart your machine, boot from it via
-   your computer's boot menu (`F12`, `F11`, `F10`, `F9`, `Esc`, or `Delete`),
-   and follow the on-screen installer. Choose your mode and target disk
-   carefully.
-
-
-Sovran_SystemsOS is fully open source — you can always
-[build from source](#build-from-source) yourself.
+3. **Verify your download before flashing** (never skip this step):
+   ```bash
+   # Linux
+   sha256sum --check Sovran_SystemsOS-1.2.9.iso.sha256
+   # Expected: Sovran_SystemsOS-1.2.9.iso: OK
+   ```
+   *(GPG release signing instructions and verification commands are documented in [`docs/RELEASE-SIGNING.md`](docs/RELEASE-SIGNING.md).)*
+4. **Flash to USB** using [Balena Etcher](https://etcher.balena.io) or `dd` (this erases the USB drive).
+5. **Boot from USB** via your machine's boot menu (`F12`, `F11`, `F10`, `Esc`, or `Delete`) and follow the graphical installer.
 
 <details>
-<summary><strong>Checksum verification commands (Linux, macOS, Windows)</strong></summary>
+<summary><strong>macOS & Windows checksum commands</strong></summary>
 
-Keep both downloaded files in the same folder:
-
-- **Linux:**
-  ```bash
-  sha256sum --check Sovran_SystemsOS-1.2.9.iso.sha256
-  # Expected: Sovran_SystemsOS-1.2.9.iso: OK
-  ```
 - **macOS:**
   ```bash
   shasum -a 256 Sovran_SystemsOS-1.2.9.iso
@@ -239,150 +168,115 @@ Keep both downloaded files in the same folder:
   ```powershell
   Get-FileHash .\Sovran_SystemsOS-1.2.9.iso -Algorithm SHA256
   ```
-  Compare the output hash on macOS/Windows with the contents of
-  `Sovran_SystemsOS-1.2.9.iso.sha256`.
+Compare the output hash against the contents of `Sovran_SystemsOS-1.2.9.iso.sha256` — stop if they do not match identically.
 
 </details>
 
 <details>
 <summary><strong>Installing in a virtual machine</strong></summary>
 
-- **RAM:** 8 GB+ for Desktop (16 GB for Node, 32 GB for Server + Desktop).
-- **Disks:** 256 GB+ virtual OS disk (thin/dynamically allocated is fine),
-  attached as VirtIO, SATA, SCSI, or NVMe (USB-attached disks are hidden by the
-  installer). Add a second 2 TB virtual disk if testing Node or Server + Desktop.
-- **Firmware & network:** UEFI preferred (falls back to GRUB on legacy BIOS);
-  use NAT or bridged networking with internet access.
+- **RAM:** 8 GB+ for Desktop, 16 GB for Node, 32 GB for Server + Desktop.
+- **Disks:** 256 GB+ thin-provisioned virtual OS disk (VirtIO, SATA, SCSI, or NVMe — USB disks are hidden by the installer). Add a second 2 TB thin-provisioned virtual disk for Node or Server + Desktop.
+- **Firmware & network:** UEFI preferred (falls back to GRUB on legacy BIOS); NAT or bridged networking with internet access.
 
 </details>
 
 <details>
-<summary><strong>Troubleshooting local Hub access & guided help</strong></summary>
+<summary><strong>Troubleshooting local Hub access & community help</strong></summary>
 
-If `http://sovransystemsos.local:8937` does not open on another device:
-1. Confirm you are running **Node** or **Server + Desktop** (Desktop does not
-   expose the Hub on the LAN).
-2. Give the machine a few minutes to finish booting, and include `:8937` in the URL.
-3. Ensure both devices are on the same LAN (not guest Wi-Fi) and temporarily
-   pause any active VPN on the client device.
+If `http://sovransystemsos.local:8937` does not open from another device on your LAN:
+1. Confirm you installed **Node** or **Server + Desktop** (Desktop does not expose The Hub on the LAN).
+2. Wait 2–3 minutes after first boot and include `:8937` in the URL.
+3. Confirm both devices are on the same LAN (not guest Wi-Fi) and temporarily pause any client-side VPN.
 
-Prefer guided setup, pre-configured hardware, or Royal Membership? Visit
-[sovransystems.com](https://sovransystems.com).
+Need help? Ask in **[GitHub Discussions](https://github.com/sovransystems/SovranOS/discussions)** or visit **[sovransystems.com](https://sovransystems.com)** for guided setup and pre-built hardware.
 
 </details>
 
 ---
 
-## For developers
+## For Developers & NixOS Users
 
-Sovran_SystemsOS is a Nix flake combining NixOS, the standalone
-[Sovran_Bitcoin](https://github.com/naturallaw777/Sovran_Bitcoin) flake input
-(bridged via `modules/sovran-bitcoin-integration.nix`), desktop Bitcoin clients
-from [btc-clients-nix](https://github.com/emmanuelrosa/btc-clients-nix), and a
-Python/FastAPI + vanilla JS Sovran Hub (`app/`).
+SovranOS is a pure Nix flake combining NixOS, our standalone [`Sovran_Bitcoin`](https://github.com/sovransystems/Sovran_Bitcoin) flake input (bridged via `modules/sovran-bitcoin-integration.nix`), desktop Bitcoin clients from [`btc-clients-nix`](https://github.com/emmanuelrosa/btc-clients-nix), and the Python/FastAPI + vanilla JS Sovran Hub (`app/`).
 
 ### Build from source
 
-Requires Nix with flakes enabled. Clone `stable` from Gitea for release builds
-(or [GitHub `main`](https://github.com/naturallaw777/Sovran_SystemsOS) for
-active development):
+Requires Nix with flakes enabled:
 
 ```bash
-git clone -b stable https://git.sovransystems.com/Sovran_Systems/Sovran_SystemsOS.git
-# or, for active development on GitHub:
-# git clone -b main https://github.com/naturallaw777/Sovran_SystemsOS.git
-cd Sovran_SystemsOS
+git clone https://github.com/sovransystems/SovranOS.git
+cd SovranOS
 
-nix build .#nixosConfigurations.sovran_systemsos-iso.config.system.build.isoImage
+nix build .#nixosConfigurations.sovranos-iso.config.system.build.isoImage
 ```
 
 The built ISO is linked under `./result`.
 
 <details>
-<summary><strong>Common NixOS & release commands</strong></summary>
+<summary><strong>Common NixOS, testing & release commands</strong></summary>
 
 ```bash
-# Build / test / activate system configuration from flake root
+# Run automated test suites locally
+pytest -v tests/
+node tests/update_review_test.js
+
+# Build / test / switch / roll back system configuration
 nixos-rebuild build --flake .#nixos
 sudo nixos-rebuild test --flake .#nixos
 sudo nixos-rebuild switch --flake .#nixos
-sudo nixos-rebuild boot --flake .#nixos
-
-# Roll back last generation or update pinned inputs
 sudo nixos-rebuild switch --rollback
-nix flake update
 
-# Cut a stable release (syncs main/staging-dev → stable, tags, updates VERSION & README)
+# Cut, sign, and publish a release
 ./scripts/release-stable.sh [version]
-nix build .#nixosConfigurations.sovran_systemsos-iso.config.system.build.isoImage
-./scripts/upload-cdn.sh --upload
+./scripts/upload-cdn.sh --sign --attach-release --upload
 ```
 
 </details>
 
-PostgreSQL major-version changes are migrated automatically by the PostgreSQL
-pre-start gate during a NixOS switch or the next reboot; users do not need to run
-database migration commands. See the
-[PostgreSQL upgrade and recovery guide](docs/postgresql-major-upgrades.md) for
-what happens automatically and how to investigate an exceptional failure.
+PostgreSQL major-version upgrades run automatically via a PostgreSQL pre-start gate during a NixOS switch or reboot — see the [PostgreSQL upgrade and recovery guide](docs/postgresql-major-upgrades.md) for architecture details and troubleshooting.
 
 ### Repository layout
 
 | Path | Purpose |
-|---|---|
-| `flake.nix` / `flake.lock` | Pinned inputs, system outputs, and ISO build definitions |
-| `configuration.nix` | Base host, boot, GNOME desktop, users, security, and backups |
+| :--- | :--- |
+| `flake.nix` / `flake.lock` | Pinned inputs, `nixosModules.SovranOS`, legacy aliases, and ISO outputs |
+| `configuration.nix` | Base host, boot, GNOME desktop, users, hardening, and backups |
 | `modules/core/` | Roles, Hub service, Caddy, DDNS, desktop wiring, support, remote deploy |
 | `modules/sovran-bitcoin-integration.nix` | OS-specific overrides for the `Sovran_Bitcoin` flake input |
 | `modules/*.nix` | Self-hosted services (Synapse, LiveKit, nostr-rs-relay, Nextcloud, Vaultwarden, WordPress), wallet autoconnect, RDP, SSH, Mullvad |
-| `app/` | Sovran Hub FastAPI backend, scripts, templates, and web UI |
-| `iso/` | Installer configuration, UI, and assets |
-| `scripts/` · `tests/` | Release/CDN automation and Nix/security integration tests |
-| `custom.template.nix` | Template for per-machine `/etc/nixos/custom.nix` overrides (`role-state.nix`, `custom.nix`, and `hardware-configuration.nix` are generated per install) |
+| `app/` | Sovran Hub FastAPI backend, backup scripts, templates, and web UI |
+| `iso/` | Graphical & headless installers and live ISO configuration |
+| `scripts/` · `tests/` | Release/signing/CDN automation and 430+ automated regression & security tests |
+| `custom.template.nix` | Template for per-machine `/etc/nixos/custom.nix` overrides |
 
 ---
 
-## Security
+## Security & Threat Model
 
-- **Hardened defaults:** Pinned flake inputs, firewall on by default, SSH and
-  remote desktop off by default (no SSH daemon at all on Desktop), isolated
-  service accounts with systemd sandboxing, and Tor enforcement across Bitcoin
-  services.
-- **Self-custody hygiene:** Never share seed words with anyone (including
-  support). Use a dedicated hardware signer for meaningful balances, keep
-  verified offline backups in separate locations, and test recovery early.
+- **Hardened defaults:** Pinned flake inputs, firewall on by default, SSH and RDP off by default (no SSH daemon at all on Desktop), isolated service accounts with systemd sandboxing, and Tor enforcement across Bitcoin services.
+- **Automated CVE floors:** Build-time NixOS assertions verify security-critical package floors (such as PHP and Matrix Synapse's Pillow version) so regressions fail CI instead of shipping silently.
+- **Self-custody hygiene:** Never share seed words with anyone. Use a dedicated hardware signing device for meaningful balances and test offline recovery early.
 
-Read [`SECURITY.md`](SECURITY.md) for the full threat model, Desktop SSH notes,
-and private vulnerability reporting.
+Read [`SECURITY.md`](SECURITY.md) for our complete threat model, LAN HTTP/root Hub transparency notes, and private vulnerability reporting instructions.
 
 ---
 
 ## Acknowledgements
 
-Sovran_SystemsOS builds on the work of the free and open-source community:
+SovranOS stands on the shoulders of the free and open-source community:
 
-- **[NixOS](https://nixos.org) & Nixpkgs** for the declarative, reproducible
-  operating system foundation.
-- **[Emmanuel Rosa (`btc-clients-nix`)](https://github.com/emmanuelrosa/btc-clients-nix)**
-  for packaging Sparrow Wallet, Bisq, and Bisq 2.
-- **[nix-bitcoin](https://github.com/fort-nix/nix-bitcoin)** (adapted from
-  [`360e30f`](https://github.com/fort-nix/nix-bitcoin/commit/360e30fee5ba32f9fecc89bc35628195d9d2dbbe);
-  MIT notice in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)).
-- The upstream maintainers behind Bitcoin Core, Electrs, LND, RTL, Alby Hub,
-  BTCPay Server, Tor, GNOME, Caddy, Matrix Synapse, Element, LiveKit, Nextcloud,
-  Vaultwarden, WordPress, and every package in the stack.
+- **[NixOS](https://nixos.org) & Nixpkgs** for the declarative, reproducible operating system foundation.
+- **[Emmanuel Rosa (`btc-clients-nix`)](https://github.com/emmanuelrosa/btc-clients-nix)** for packaging Sparrow Wallet, Bisq, and Bisq 2.
+- **[nix-bitcoin](https://github.com/fort-nix/nix-bitcoin)** (adapted from [`360e30f`](https://github.com/fort-nix/nix-bitcoin/commit/360e30fee5ba32f9fecc89bc35628195d9d2dbbe); MIT notice in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)).
+- The upstream maintainers behind Bitcoin Core, Electrs, LND, RTL, BTCPay Server, Tor, GNOME, Caddy, Matrix Synapse, Element, LiveKit, Nextcloud, Vaultwarden, WordPress, and every package in the stack.
 
 ---
 
 ## License & Contributing
 
-Licensed under the **[GNU Affero General Public License v3.0](LICENSE)**
-(without warranty). Network operators running modified versions of covered
-components such as the Sovran Hub must make corresponding source code available
-under AGPL-3.0. Upstream packages retain their own licenses; see [`LICENSE`](LICENSE)
-and [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+Licensed under the **[GNU Affero General Public License v3.0](LICENSE)** (without warranty). See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for upstream component notices.
 
-Contributions are welcome on
-[GitHub](https://github.com/naturallaw777/Sovran_SystemsOS) — please read
-[`CONTRIBUTING.md`](CONTRIBUTING.md) for branch workflow and commit-message
-conventions before opening a pull request.
+Contributions, bug reports, and hardware test reports are warmly welcomed!
+- Browse open [`good first issue`](https://github.com/sovransystems/SovranOS/labels/good%20first%20issue) tickets
+- Join **[GitHub Discussions](https://github.com/sovransystems/SovranOS/discussions)**
+- Read [`CONTRIBUTING.md`](CONTRIBUTING.md) before opening a pull request

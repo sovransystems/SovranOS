@@ -14,7 +14,7 @@ Install the newest stable point release to receive security fixes.
 
 **Do not open a public issue or pull request.** Report privately through:
 
-- [GitHub Private Vulnerability Reporting](https://github.com/naturallaw777/Sovran_SystemsOS/security/advisories/new)
+- [GitHub Private Vulnerability Reporting](https://github.com/sovransystems/SovranOS/security/advisories/new)
 - Email: [support@sovransystems.com](mailto:support@sovransystems.com)
 
 Include the affected version, impact, reproduction steps, and a minimal proof of
@@ -65,7 +65,7 @@ for what this means and the alternatives.
 ### Bitcoin stack
 
 Bitcoin and Lightning modules live in the standalone
-[Sovran_Bitcoin](https://github.com/naturallaw777/Sovran_Bitcoin) repository,
+[Sovran_Bitcoin](https://github.com/sovransystems/Sovran_Bitcoin) repository,
 consumed as a flake input and bridged by
 `modules/sovran-bitcoin-integration.nix`. The `nix-bitcoin.*` namespace and
 `/etc/nix-bitcoin-secrets` path remain only for upgrade compatibility.

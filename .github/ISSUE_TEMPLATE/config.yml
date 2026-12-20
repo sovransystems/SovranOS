@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a Security Vulnerability (Private)
+    url: https://github.com/sovransystems/SovranOS/security/advisories/new
+    about: Please report security issues privately rather than opening a public issue.
+  - name: Questions, Setup Help & Ideas (Discussions)
+    url: https://github.com/sovransystems/SovranOS/discussions
+    about: Ask installation questions, share hardware setups, or discuss roadmap ideas with the community.

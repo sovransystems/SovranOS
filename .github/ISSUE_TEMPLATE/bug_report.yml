@@ -1,0 +1,66 @@
+name: Bug Report
+description: Report a bug in SovranOS, the installer ISO, or The Hub
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue!
+        **Security vulnerabilities:** Please do **not** open a public issue. Report privately via [GitHub Private Vulnerability Reporting](https://github.com/sovransystems/SovranOS/security/advisories/new) or see `SECURITY.md`.
+
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Installation Mode
+      options:
+        - Desktop Only
+        - Bitcoin Node Only
+        - Server + Desktop
+        - Live Installer ISO
+        - Building from source
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Sovran_SystemsOS Version
+      description: Found in `/etc/nixos/VERSION` or the Hub dashboard
+      placeholder: "e.g. 1.2.9"
+    validations:
+      required: true
+
+  - type: input
+    id: hardware
+    attributes:
+      label: Hardware / VM Environment
+      placeholder: "e.g. Intel N100 mini-PC, 16 GB RAM, 500 GB + 2 TB NVMe (or Proxmox UEFI VM)"
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and what you expected to happen instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Boot into ...
+        2. Open The Hub and click ...
+        3. Observe error ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs (scrubbed of passwords, domains, or keys)
+      description: Never include seed phrases, wallet keys, or live credentials.
+      render: shell

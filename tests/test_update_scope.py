@@ -203,7 +203,7 @@ class TestInertListMatchesTheBuild(unittest.TestCase):
 
         flake = (_REPO_ROOT / "flake.nix").read_text()
         iso_output = flake.index("nixosConfigurations.sovran_systemsos-iso")
-        installed_module = flake.index("nixosModules.Sovran_SystemsOS = ")
+        installed_module = flake.index("nixosModules.SovranOS = ")
         self.assertLess(iso_output, installed_module)
         mentions = [m.start() for m in re.finditer(r"\./iso\b", flake)]
         self.assertEqual(len(mentions), 1, "flake.nix should read iso/ exactly once")

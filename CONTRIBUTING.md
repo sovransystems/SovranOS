@@ -35,13 +35,13 @@ Moreover, Sovran_SystemsOS has been improved with the help of AI. We have used C
 ## How Can I Contribute?
 
 ### 🐛 Reporting Bugs
-- Open an [Issue](https://github.com/naturallaw777/Sovran_SystemsOS/issues)
+- Open an [Issue](https://github.com/sovransystems/SovranOS/issues)
 - Use a clear and descriptive title
 - Describe the steps to reproduce the bug
 - Include your OS version, hardware specs, and any relevant logs
 
 ### 💡 Suggesting Features
-- Open an [Issue](https://github.com/naturallaw777/Sovran_SystemsOS/issues) with the tag `enhancement`
+- Open an [Issue](https://github.com/sovransystems/SovranOS/issues) with the tag `enhancement`
 - Explain the feature and why it would be useful
 - Be as detailed as possible
 

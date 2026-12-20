@@ -318,14 +318,15 @@ class DocsDescribeTheRoleDifference(unittest.TestCase):
 
     def test_readme(self):
         text = " ".join(_read("README.md").split()).replace("**", "")
-        self.assertIn("Desktop Only: Tech Support is not available on this role", text)
-        self.assertIn("SSH on Desktop Only: that role ships no SSH daemon at all", text)
-        self.assertIn("services.openssh", text)
+        self.assertIn("ships with no SSH daemon", text)
+        self.assertIn("Desktop ships with no SSH or support account", text)
+        self.assertIn("SECURITY.md#restricted-support-access", text)
 
     def test_security_policy(self):
         text = " ".join(_read("SECURITY.md").split()).replace("**", "")
         self.assertIn("Tech Support does not exist on Desktop Only", text)
         self.assertIn("Desktop Only ships no SSH at all", text)
+        self.assertIn("services.openssh", text)
         self.assertIn("opens no TCP port", text)
 
 
