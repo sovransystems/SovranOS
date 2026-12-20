@@ -362,7 +362,7 @@ function showUpdateStatusUnavailable() {
   stopUpdatePoll();
   if ($modalSpinner) $modalSpinner.classList.remove("spinning");
   _setUpdateStatus("Update status unavailable — update may still be running");
-  appendLog("\n[The Hub could not confirm update status. The background update was not stopped. Select Retry Status after reconnecting.]\n");
+      appendLog("\n[SovranOS Hub could not confirm update status. The background update was not stopped. Select Retry Status after reconnecting.]\n");
   if ($btnRetryUpdate) $btnRetryUpdate.style.display = "inline-flex";
   if ($btnCloseModal) $btnCloseModal.disabled = false;
 }

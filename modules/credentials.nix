@@ -48,7 +48,7 @@ in
         echo "║  ⚠  Use 'sudo change-free-password' instead.       ║"
         echo "║                                                      ║"
         echo "║  'passwd free' only updates /etc/shadow.             ║"
-        echo "║  The Hub credentials view will NOT be updated.       ║"
+        echo "║  SovranOS Hub credentials view will NOT be updated.  ║"
         echo "╚══════════════════════════════════════════════════════╝"
         echo ""
         return 1
@@ -65,7 +65,7 @@ in
         echo "║  ⚠  Use 'sudo change-free-password' instead.       ║"
         echo "║                                                      ║"
         echo "║  'passwd free' only updates /etc/shadow.             ║"
-        echo "║  The Hub credentials view will NOT be updated.       ║"
+        echo "║  SovranOS Hub credentials view will NOT be updated.  ║"
         echo "╚════════════════════════════��═════════════════════════╝"
         echo ""
         return 1

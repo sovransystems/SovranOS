@@ -122,7 +122,7 @@ lib.mkIf config.sovran_systemsOS.services.wordpress {
       /run/wrappers/bin/su -s /bin/sh caddy -c "
         wp core install \
           --url='https://$DOMAIN' \
-          --title='Sovran_SystemsOS' \
+          --title='SovranOS' \
           --admin_user='$ADMIN_USER' \
           --admin_password='$ADMIN_PASS' \
           --admin_email='$ADMIN_EMAIL' \
@@ -130,7 +130,7 @@ lib.mkIf config.sovran_systemsOS.services.wordpress {
       "
 
       /run/wrappers/bin/su -s /bin/sh caddy -c "
-        wp option update blogdescription 'Powered by Sovran_SystemsOS'
+        wp option update blogdescription 'Powered by SovranOS'
         wp option update permalink_structure '/%postname%/'
         wp option update default_ping_status 'closed'
         wp option update default_comment_status 'closed'
@@ -202,7 +202,7 @@ CREDS
 WordPress (Pre-existing Installation)
 ═══════════════════════════════════════
 URL:      https://$DOMAIN/wp-admin/
-Note:     This WordPress was installed before Sovran_SystemsOS.
+Note:     This WordPress was installed before SovranOS.
           Use your existing admin credentials to log in.
 Reset:    wp user update <username> --user_pass=<new-password>
 CREDS

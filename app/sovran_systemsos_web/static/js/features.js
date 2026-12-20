@@ -646,8 +646,8 @@ function renderAutolaunchToggle(enabled) {
     '<div class="feature-card">' +
       '<div class="feature-card-top">' +
         '<div class="feature-card-info">' +
-          '<div class="feature-card-name">Auto-launch Hub on Login</div>' +
-          '<div class="feature-card-desc">Automatically open the Sovran Hub dashboard in your browser when you log in to the desktop.</div>' +
+          '<div class="feature-card-name">Auto-launch SovranOS Hub on Login</div>' +
+          '<div class="feature-card-desc">Automatically open the SovranOS Hub dashboard in your browser when you log in to the desktop.</div>' +
         '</div>' +
         '<label class="feature-toggle' + (enabled ? " active" : "") + '" id="autolaunch-toggle-label" title="Toggle auto-launch">' +
           '<input type="checkbox" class="feature-toggle-input" id="autolaunch-toggle-input"' + (enabled ? " checked" : "") + ' />' +

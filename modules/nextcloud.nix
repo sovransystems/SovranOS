@@ -263,7 +263,7 @@ CREDS
 Nextcloud (Pre-existing Installation)
 ═══════════════════════════════════════
 URL:      https://$DOMAIN/
-Note:     This Nextcloud was installed before Sovran_SystemsOS.
+Note:     This Nextcloud was installed before SovranOS.
           Use your existing admin credentials to log in.
 Reset:    sudo -u caddy php /var/lib/www/nextcloud/occ user:resetpassword <username>
 CREDS

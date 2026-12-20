@@ -18,7 +18,7 @@ FLAKE = "/etc/sovran/flake"
 
 DEPLOYED_FLAKE = """\
 {
-  description = "Sovran_SystemsOS for the Sovran Pro from Sovran Systems";
+    description = "SovranOS for the Sovran Pro from Sovran Systems";
 
   inputs = {
     Sovran_Systems.url = "git+https://git.sovransystems.com/Sovran_Systems/Sovran_SystemsOS?ref=stable";
@@ -209,7 +209,7 @@ class InstallerApp(Adw.Application):
 class InstallerWindow(Adw.ApplicationWindow):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self.set_title("Sovran_SystemsOS Installer")
+        self.set_title("SovranOS Installer")
         self.set_default_size(820, 600)
         self.set_resizable(False)
 
@@ -327,7 +327,7 @@ class InstallerWindow(Adw.ApplicationWindow):
                 pass
 
         title = Gtk.Label()
-        title.set_markup("<span size='xx-large' weight='heavy'>Welcome to Sovran_SystemsOS</span>")
+        title.set_markup("<span size='xx-large' weight='heavy'>Welcome to SovranOS</span>")
         title.set_margin_top(8)
         hero.append(title)
 
@@ -348,7 +348,7 @@ class InstallerWindow(Adw.ApplicationWindow):
         notice.set_markup(
             "<span size='medium'>"
             "Before installation begins, please ensure you have an <b>active internet connection</b>.\n"
-            "Sovran_SystemsOS downloads packages during installation and requires internet access\n"
+            "SovranOS downloads packages during installation and requires internet access\n"
             "to complete the process.  Connect via <b>Ethernet cable</b> or configure <b>Wi-Fi</b> now."
             "</span>"
         )
@@ -385,7 +385,7 @@ class InstallerWindow(Adw.ApplicationWindow):
 
         outer.append(btn_box)
 
-        self.push_page("Sovran_SystemsOS Installer", outer)
+        self.push_page("SovranOS Installer", outer)
 
     def _on_landing_connect(self, btn):
         if check_internet():
@@ -414,7 +414,7 @@ class InstallerWindow(Adw.ApplicationWindow):
                 pass
 
         title = Gtk.Label()
-        title.set_markup("<span size='xx-large' weight='heavy'>Sovran_SystemsOS</span>")
+        title.set_markup("<span size='xx-large' weight='heavy'>SovranOS</span>")
         hero.append(title)
 
         sub = Gtk.Label()
@@ -476,7 +476,7 @@ class InstallerWindow(Adw.ApplicationWindow):
         # Role cards
         roles = [
             ("Server + Desktop",
-             "Full sovereignty: host your own websites, cloud, chat, passwords, and Bitcoin services instead of relying on Big Tech. Sovran_SystemsOS walks you through getting your domain from Njal.la and connecting everything. One router task is required: forward ports 80 and 443 to this computer. Heads-up: this makes your home IP address public — that is the number your internet provider assigns your router, like 203.0.113.42.",
+             "Full sovereignty: host your own websites, cloud, chat, passwords, and Bitcoin services instead of relying on Big Tech. SovranOS walks you through getting your domain from Njal.la and connecting everything. One router task is required: forward ports 80 and 443 to this computer. Heads-up: this makes your home IP address public — that is the number your internet provider assigns your router, like 203.0.113.42.",
              "Server+Desktop"),
             ("Desktop Only",
              "A beautiful, easy-to-use desktop without the background server applications. Includes the Mullvad VPN app.",
@@ -546,7 +546,7 @@ class InstallerWindow(Adw.ApplicationWindow):
             next_cb=self.on_role_next
         ))
 
-        self.push_page("Welcome to Sovran_SystemsOS Installer", outer)
+        self.push_page("Welcome to SovranOS Installer", outer)
 
     def on_role_next(self, btn):
         for radio in self._role_radios:
@@ -1169,7 +1169,7 @@ class InstallerWindow(Adw.ApplicationWindow):
         outer.append(self.nav_row(
             next_label="Install Now",
             next_cb=lambda b: self.push_progress(
-                "Installing Sovran_SystemsOS",
+                "Installing SovranOS",
                 "Building and installing your system. Please wait...",
                 self.do_install
             )
@@ -1288,7 +1288,7 @@ class InstallerWindow(Adw.ApplicationWindow):
         warning.set_markup(
             "<span foreground='#e8a838' size='medium' weight='bold'>"
             "⚠  Write this password down now.\n"
-            "You will need it to log in to your computer and the Sovran Hub.\n"
+            "You will need it to log in to your computer and SovranOS Hub.\n"
             "This password cannot be recovered.</span>"
         )
         warning.set_justify(Gtk.Justification.CENTER)

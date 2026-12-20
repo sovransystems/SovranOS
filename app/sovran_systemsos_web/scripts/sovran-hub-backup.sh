@@ -424,7 +424,7 @@ mkdir -p "$(dirname "$BACKUP_LOG")" "$(dirname "$BACKUP_STATUS")" 2>/dev/null ||
 : > "$BACKUP_LOG"
 set_status "RUNNING"
 
-log "=== Sovran_SystemsOS External Hub Backup ==="
+log "=== SovranOS Hub External Backup ==="
 log "Starting backup process…"
 
 require_cmd rsync
@@ -675,7 +675,7 @@ log "Generating BACKUP_MANIFEST.txt …"
 MANIFEST_FILE="$BACKUP_DIR/BACKUP_MANIFEST.txt"
 
 {
-  echo "Sovran_SystemsOS Backup Manifest"
+  echo "SovranOS Backup Manifest"
   echo "Updated:   $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
   echo "Hostname:  $(hostname)"
   echo "Role:      $ROLE_LABEL"
