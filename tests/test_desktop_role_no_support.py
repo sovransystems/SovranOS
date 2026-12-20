@@ -145,8 +145,9 @@ class HubRoleConfig(unittest.TestCase):
         self.assertIn("status_code=404", body)
 
     def test_every_support_endpoint_is_guarded(self):
+        support_tree = ast.parse(_read("app", "sovran_systemsos_web", "routers", "support.py"))
         guarded = 0
-        for node in ast.walk(self.tree):
+        for node in ast.walk(support_tree):
             if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
             paths = [
@@ -170,7 +171,9 @@ class HubRoleConfig(unittest.TestCase):
         self.assertEqual(guarded, 6, "expected all six /api/support endpoints")
 
     def test_feature_toggle_enforces_the_role_allowlist(self):
-        body = _fn_source(self.tree, "api_features_toggle", self.src)
+        features_src = _read("app", "sovran_systemsos_web", "routers", "features.py")
+        features_tree = ast.parse(features_src)
+        body = _fn_source(features_tree, "api_features_toggle", features_src)
         self.assertIn("ROLE_FEATURES.get(role)", body)
         self.assertIn("allowed_features is not None and req.feature not in allowed_features", body)
         self.assertIn("status_code=404", body)

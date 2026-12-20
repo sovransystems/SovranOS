@@ -129,9 +129,9 @@ class ModalLifecycleCancelsTheRebuildPoll(unittest.TestCase):
 # ── Backend wiring (always runs) ──────────────────────────────────────────────
 
 def _toggle_source():
-    src = _server_source()
+    src = _read("app", "sovran_systemsos_web", "routers", "features.py")
     start = src.index("async def api_features_toggle")
-    end = src.index("@app.", start)
+    end = src.index("@router.", start)
     return src[start:end]
 
 

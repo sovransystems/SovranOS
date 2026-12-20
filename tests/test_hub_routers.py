@@ -119,9 +119,68 @@ class TestMountedRoutesInventory(unittest.TestCase):
             ("/api/ports/status", "POST"),
             ("/api/ports/health", "GET"),
             ("/api/ping", "GET"),
+            # Phase 3: Auth & pages router
+            ("/login", "GET"),
+            ("/auto-login", "GET"),
+            ("/api/login", "POST"),
+            ("/api/logout", "POST"),
+            ("/", "GET"),
+            ("/onboarding", "GET"),
+            # Phase 3: Services, credentials & Bitcoin sync router
+            ("/api/bitcoin/sync", "GET"),
+            ("/api/bitcoin/version", "GET"),
+            ("/api/services", "GET"),
+            ("/api/credentials/{unit}", "GET"),
+            ("/api/service-detail/{unit}", "GET"),
+            ("/api/service/{unit}/restart", "POST"),
+            # Phase 3: Updates & guarded reboot router
+            ("/api/updates/check", "GET"),
+            ("/api/updates/run", "POST"),
+            ("/api/updates/status", "GET"),
+            ("/api/reboot", "POST"),
+            # Phase 3: Tech Support router
+            ("/api/support/status", "GET"),
+            ("/api/support/enable", "POST"),
+            ("/api/support/disable", "POST"),
+            ("/api/support/wallet-unlock", "POST"),
+            ("/api/support/wallet-lock", "POST"),
+            ("/api/support/audit-log", "GET"),
+            # Phase 3: Feature Manager & rebuild router
+            ("/api/features", "GET"),
+            ("/api/features/toggle", "POST"),
+            ("/api/rebuild/status", "GET"),
         }
         missing = expected - mounted
         self.assertEqual(missing, set(), f"Missing mounted routes: {missing}")
+
+    def test_no_inline_route_decorators_remain_in_server_py(self):
+        """All HTTP routes must live under app/sovran_systemsos_web/routers/."""
+        import ast
+
+        server_path = os.path.join(_APP_DIR, "sovran_systemsos_web", "server.py")
+        with open(server_path, encoding="utf-8") as fh:
+            tree = ast.parse(fh.read())
+        inline_routes = []
+        for node in tree.body:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                for dec in node.decorator_list:
+                    if (
+                        isinstance(dec, ast.Call)
+                        and isinstance(dec.func, ast.Attribute)
+                        and getattr(dec.func.value, "id", None) == "app"
+                        and dec.func.attr in {"get", "post", "put", "delete", "patch"}
+                    ):
+                        inline_routes.append(node.name)
+        self.assertEqual(inline_routes, [], f"Inline routes left in server.py: {inline_routes}")
+
+    def test_hub_templates_use_sovranos_branding(self):
+        """Hub HTML templates should present SovranOS branding cleanly."""
+        templates_dir = os.path.join(_APP_DIR, "sovran_systemsos_web", "templates")
+        for filename in ("index.html", "login.html", "onboarding.html"):
+            with open(os.path.join(templates_dir, filename), encoding="utf-8") as fh:
+                content = fh.read()
+            self.assertNotIn("Sovran_SystemsOS", content, f"Legacy brand string found in {filename}")
+            self.assertIn("SovranOS", content, f"Expected SovranOS branding in {filename}")
 
     def test_extracted_routes_remain_auth_protected_on_server_app(self):
         """Auth middleware on server.app must still guard every mounted router."""

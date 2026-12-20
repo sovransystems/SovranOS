@@ -463,7 +463,7 @@ class TestManualLogoutPersistence(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        path = os.path.join(_REPO_ROOT, "app", "sovran_systemsos_web", "server.py")
+        path = os.path.join(_REPO_ROOT, "app", "sovran_systemsos_web", "routers", "auth.py")
         with open(path, encoding="utf-8") as f:
             cls.server = f.read()
 
@@ -472,8 +472,8 @@ class TestManualLogoutPersistence(unittest.TestCase):
 
     def test_auto_login_ignores_manual_logout_cookie(self):
         route = self._between(
-            '@app.get("/auto-login")',
-            "class LoginRequest",
+            '@router.get("/auto-login")',
+            '@router.post("/api/login")',
         )
         self.assertNotIn("request.cookies.get(MANUAL_LOGOUT_COOKIE_NAME)", route)
         self.assertNotIn('RedirectResponse(url="/login"', route)
@@ -482,7 +482,7 @@ class TestManualLogoutPersistence(unittest.TestCase):
 
     def test_logout_sets_no_persistent_manual_logout_cookie(self):
         route = self._between(
-            '@app.post("/api/logout")',
+            '@router.post("/api/logout")',
             "def _get_sovran_version",
         )
         self.assertNotIn("max_age=MANUAL_LOGOUT_MAX_AGE", route)
@@ -491,8 +491,8 @@ class TestManualLogoutPersistence(unittest.TestCase):
 
     def test_password_login_clears_manual_logout_cookie(self):
         route = self._between(
-            '@app.post("/api/login")',
-            '@app.post("/api/logout")',
+            '@router.post("/api/login")',
+            '@router.post("/api/logout")',
         )
         self.assertIn(
             "response.delete_cookie(key=MANUAL_LOGOUT_COOKIE_NAME)", route
