@@ -639,10 +639,13 @@ in
         pkgs.shadow
         pkgs.acl
         pkgs.util-linux
+        pkgs.nftables
+        pkgs.iptables
         pkgs.glib # gio, for GVfs session eject of USB backup drives
         config.systemd.package
       ]
-      ++ lib.optionals config.services.udisks2.enable [ config.services.udisks2.package ];
+      ++ lib.optionals config.services.udisks2.enable [ config.services.udisks2.package ]
+      ++ lib.optional cfg.services.bitcoin config.services.bitcoind.package;
     };
 
     systemd.services.sovran-hub-web = {

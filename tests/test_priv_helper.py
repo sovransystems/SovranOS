@@ -647,4 +647,48 @@ def test_non_root_startup_handles_unreadable_secrets(monkeypatch, tmp_path: Path
         srv.stop()
 
 
+def test_custom_nix_read_and_firewall_and_bitcoin_sync_via_helper(monkeypatch, tmp_path: Path):
+    """Regression: /api/services must read 0600 custom.nix, firewall ports,
+    and bitcoin sync via priv_helper without direct root file access."""
+    from sovran_systemsos_web import server as hub_server
+
+    custom_file = tmp_path / "etc/nixos/custom.nix"
+    custom_file.parent.mkdir(parents=True)
+    custom_file.write_text(
+        "{ lib, ... }: {\n"
+        f"{hub_server.HUB_BEGIN}\n"
+        "  sovran_systemsOS.features.mempool = lib.mkForce true;\n"
+        f"{hub_server.HUB_END}\n"
+        "}\n"
+    )
+
+    def fake_run(cmd, **kwargs):
+        if cmd[:2] == ["nft", "list"]:
+            return subprocess.CompletedProcess(
+                cmd, 0, stdout="tcp dport { 80, 443, 8937 } accept\nudp dport 5353 accept\n", stderr=""
+            )
+        if cmd[0] == "bitcoin-cli":
+            return subprocess.CompletedProcess(
+                cmd, 0, stdout=json.dumps({"blocks": 880000, "headers": 880000, "initialblockdownload": False}), stderr=""
+            )
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    srv, _, sock_path = _start_test_server(tmp_path, run_cmd=fake_run)
+    try:
+        monkeypatch.setenv(SOCKET_ENV_VAR, sock_path)
+        features, *_ = hub_server._read_hub_overrides()
+        assert features == {"mempool": True}
+
+        fw = hub_server._get_firewall_allowed_ports()
+        assert {80, 443, 8937}.issubset(fw["tcp"])
+        assert 5353 in fw["udp"]
+
+        monkeypatch.setattr(hub_server, "_btc_sync_cache", (0.0, None))
+        sync = hub_server._get_bitcoin_sync_info()
+        assert sync is not None and sync["blocks"] == 880000
+    finally:
+        srv.stop()
+
+
+
 

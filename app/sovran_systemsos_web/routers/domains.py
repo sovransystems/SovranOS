@@ -98,6 +98,20 @@ def _validate_safe_name(name: str) -> bool:
 
 def _load_ddns_urls() -> list[str]:
     """Return the list of validated DDNS update URLs from the JSON store."""
+    from .. import priv_helper
+
+    client = priv_helper.get_client()
+    if client is not None and NJALLA_DDNS_URLS_FILE in priv_helper.ALLOWED_SECRET_PATHS:
+        try:
+            raw = client.read_secret(NJALLA_DDNS_URLS_FILE)
+            if raw is None:
+                return []
+            data = json.loads(raw)
+            if isinstance(data, list):
+                return [u for u in data if isinstance(u, str)]
+        except (priv_helper.PrivHelperError, json.JSONDecodeError):
+            pass
+        return []
     try:
         with open(NJALLA_DDNS_URLS_FILE, "r") as f:
             data = json.load(f)
