@@ -23,14 +23,17 @@ Design invariants
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import grp
+import ipaddress
 import json
 import logging
 import os
 import pwd
 import re
 import select
+import shutil
 import signal
 import socket
 import struct
@@ -78,6 +81,7 @@ ALLOWED_SYSTEMD_UNITS: frozenset[str] = frozenset({
     "caddy.service",
     "caddy-generate-config.service",
     "sovran-ddns-update.service",
+    "sovran-hosts-update.service",
     "tor.service",
     "sshd.service",
     "gnome-remote-desktop.service",
@@ -161,6 +165,35 @@ ALLOWED_SUPPORT_SUBACTIONS: frozenset[str] = frozenset({
     "lock_wallets",
     "unlock_wallets",
 })
+
+ALLOWED_MIGRATION_ACTIONS: frozenset[str] = frozenset({"status", "acknowledge"})
+ALLOWED_WALLET_ACL_ACTIONS: frozenset[str] = frozenset({"apply", "revoke"})
+
+WALLET_PROTECTED_PATHS: tuple[str, ...] = (
+    "/var/lib/lnd",
+    "/var/lib/clightning",
+    "/var/lib/btcpayserver",
+    "/var/lib/albyhub",
+    "/var/lib/bitcoind/wallets",
+    "/etc/nix-bitcoin-secrets",
+    "/home/free/.sparrow",
+    "/home/free/.electrum",
+    "/home/free/.bisq",
+    "/home/free/.local/share/Bisq",
+)
+
+ROLE_STATE_SERVER_NIX = """\
+# THIS FILE IS AUTO-GENERATED. DO NOT EDIT.
+{ config, lib, ... }:
+{
+  sovran_systemsOS.roles.server_plus_desktop = lib.mkDefault true;
+  sovran_systemsOS.roles.desktop = lib.mkDefault false;
+  sovran_systemsOS.roles.node = lib.mkDefault false;
+}
+"""
+
+_NOSTR_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
+_BACKUP_MOUNT_PREFIXES: tuple[str, ...] = ("/run/media/", "/mnt/")
 
 _HOSTNAME_RE = re.compile(
     r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$"
@@ -335,6 +368,9 @@ class PrivHelperDispatcher:
         allowed_secret_paths: frozenset[str] = ALLOWED_SECRET_PATHS,
         allowed_log_paths: dict[str, str] | None = None,
         custom_nix_path: str = "/etc/nixos/custom.nix",
+        role_state_path: str = "/etc/nixos/role-state.nix",
+        internal_ip_path: str = "/var/lib/secrets/internal-ip",
+        nostr_pubkey_path: str = "/var/lib/secrets/nostr_pubkey",
         domains_dir: str = "/var/lib/domains",
         ddns_urls_path: str = "/var/lib/njalla/ddns_urls.json",
         secret_root_prefix: str = "",
@@ -347,6 +383,9 @@ class PrivHelperDispatcher:
         self.allowed_secret_paths = frozenset(allowed_secret_paths)
         self.allowed_log_paths = dict(allowed_log_paths or ALLOWED_LOG_PATHS)
         self.custom_nix_path = custom_nix_path
+        self.role_state_path = role_state_path
+        self.internal_ip_path = internal_ip_path
+        self.nostr_pubkey_path = nostr_pubkey_path
         self.domains_dir = domains_dir
         self.ddns_urls_path = ddns_urls_path
         self.secret_root_prefix = secret_root_prefix
@@ -366,6 +405,12 @@ class PrivHelperDispatcher:
             "set_system_password": self._op_set_system_password,
             "truncate_log": self._op_truncate_log,
             "support_session": self._op_support_session,
+            "write_internal_ip": self._op_write_internal_ip,
+            "write_nostr_pubkey": self._op_write_nostr_pubkey,
+            "write_role_state": self._op_write_role_state,
+            "password_migration": self._op_password_migration,
+            "wallet_acl": self._op_wallet_acl,
+            "eject_backup_drive": self._op_eject_backup_drive,
         }
 
     def dispatch(self, request: dict[str, Any]) -> dict[str, Any]:
@@ -538,6 +583,80 @@ class PrivHelperDispatcher:
         if self._support_handler is None:
             raise PrivHelperError("Support session handler is not configured")
         return self._support_handler(subaction, ssh_key)
+
+    def _op_write_internal_ip(self, params: dict[str, Any]) -> dict[str, Any]:
+        raw_ip = params.get("ip")
+        if not isinstance(raw_ip, str) or len(raw_ip) > 64:
+            raise PrivHelperValidationError("Invalid IP address")
+        try:
+            normalized = str(ipaddress.ip_address(raw_ip.strip()))
+        except ValueError as exc:
+            raise PrivHelperValidationError(f"Invalid IP address: {raw_ip!r}") from exc
+        _atomic_write_text(self.internal_ip_path, normalized, mode=0o644)
+        return {"written": True, "ip": normalized}
+
+    def _op_write_nostr_pubkey(self, params: dict[str, Any]) -> dict[str, Any]:
+        raw_key = params.get("pubkey")
+        if not isinstance(raw_key, str):
+            raise PrivHelperValidationError("pubkey must be a string")
+        cleaned = raw_key.strip().lower()
+        if not _NOSTR_HEX_RE.fullmatch(cleaned):
+            raise PrivHelperValidationError("pubkey must be a 64-character lowercase hex string")
+        _atomic_write_text(self.nostr_pubkey_path, cleaned, mode=0o644)
+        return {"written": True, "pubkey": cleaned}
+
+    def _op_write_role_state(self, params: dict[str, Any]) -> dict[str, Any]:
+        role = params.get("role", "server_plus_desktop")
+        if role != "server_plus_desktop":
+            raise PrivHelperValidationError(f"Disallowed target role: {role!r}")
+        _atomic_write_text(self.role_state_path, ROLE_STATE_SERVER_NIX, mode=0o644)
+        return {"written": True, "role": role}
+
+    def _op_password_migration(self, params: dict[str, Any]) -> dict[str, Any]:
+        action = params.get("action")
+        if not isinstance(action, str) or action not in ALLOWED_MIGRATION_ACTIONS:
+            raise PrivHelperValidationError(f"Disallowed migration action: {action!r}")
+        from . import system_password as _syspw
+
+        if action == "status":
+            pw = _syspw.migration_pending()
+            return {"pending": bool(pw), "password": pw}
+        ok = bool(_syspw.acknowledge_migration())
+        return {"acknowledged": ok}
+
+    def _op_wallet_acl(self, params: dict[str, Any]) -> dict[str, Any]:
+        action = params.get("action")
+        if not isinstance(action, str) or action not in ALLOWED_WALLET_ACL_ACTIONS:
+            raise PrivHelperValidationError(f"Disallowed wallet ACL action: {action!r}")
+        existing = [p for p in WALLET_PROTECTED_PATHS if os.path.exists(p)]
+        ok = True
+        for path in existing:
+            if action == "apply":
+                cmd = ["setfacl", "-R", "-m", "u:sovran-support:---", path]
+            else:
+                cmd = ["setfacl", "-R", "-x", "u:sovran-support", path]
+            proc = self._run_cmd(cmd, capture_output=True, text=True, timeout=15, check=False)
+            if proc.returncode != 0:
+                ok = False
+        return {"ok": ok, "paths": existing}
+
+    def _op_eject_backup_drive(self, params: dict[str, Any]) -> dict[str, Any]:
+        target = params.get("target")
+        if (
+            not isinstance(target, str)
+            or not target.strip()
+            or "\x00" in target
+            or "\n" in target
+            or "\r" in target
+            or ".." in Path(target).parts
+        ):
+            raise PrivHelperValidationError("Invalid backup drive mount path")
+        norm = os.path.normpath(target.strip())
+        if not any(norm.startswith(prefix) and len(norm) > len(prefix) for prefix in _BACKUP_MOUNT_PREFIXES):
+            raise PrivHelperValidationError(f"Disallowed eject mount path: {target!r}")
+        from . import backup_ops
+
+        return backup_ops.eject_external_drive(norm, run_cmd=self._run_cmd, which_fn=shutil.which)
 
 
 # ── Unix-Socket Server ────────────────────────────────────────────────────────
@@ -792,6 +911,27 @@ class PrivHelperClient:
             params["ssh_public_key"] = ssh_public_key
         return self.call("support_session", params)
 
+    def write_internal_ip(self, ip: str) -> str:
+        res = self.call("write_internal_ip", {"ip": ip})
+        return str(res.get("ip", ip))
+
+    def write_nostr_pubkey(self, pubkey: str) -> str:
+        res = self.call("write_nostr_pubkey", {"pubkey": pubkey})
+        return str(res.get("pubkey", pubkey))
+
+    def write_role_state(self, role: str = "server_plus_desktop") -> None:
+        self.call("write_role_state", {"role": role})
+
+    def password_migration(self, action: str) -> dict[str, Any]:
+        return self.call("password_migration", {"action": action})
+
+    def wallet_acl(self, action: str) -> bool:
+        res = self.call("wallet_acl", {"action": action})
+        return bool(res.get("ok"))
+
+    def eject_backup_drive(self, target: str) -> dict[str, Any]:
+        return self.call("eject_backup_drive", {"target": target})
+
 
 def get_client() -> PrivHelperClient | None:
     """Return a configured client when ``SOVRAN_HUB_HELPER_SOCKET`` is active."""
@@ -851,12 +991,40 @@ async def trigger_unit_async(
 # ── CLI Entrypoint (for systemd service in PR 3) ─────────────────────────────
 
 def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="sovran-hub-helper",
+        description="Privileged Unix-socket helper for the unprivileged SovranOS Hub web process.",
+    )
+    parser.add_argument(
+        "--socket",
+        default=os.environ.get(SOCKET_ENV_VAR, DEFAULT_SOCKET_PATH),
+        help="Path to the Unix domain socket to listen on.",
+    )
+    parser.add_argument(
+        "--allowed-user",
+        action="append",
+        dest="allowed_users",
+        default=None,
+        help="System username allowed to connect via SO_PEERCRED (root is always allowed).",
+    )
+    parser.add_argument(
+        "--socket-group",
+        default="sovran-hub",
+        help="Group ownership applied to the socket (mode 0660).",
+    )
+    args = parser.parse_args(argv)
+
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s [sovran-hub-helper] %(levelname)s %(message)s",
     )
-    sock_path = os.environ.get(SOCKET_ENV_VAR, DEFAULT_SOCKET_PATH)
-    server = PrivHelperServer(socket_path=sock_path)
+    extra_users = tuple(args.allowed_users) if args.allowed_users else ("sovran-hub",)
+    allowed_uids = resolve_default_allowed_uids(extra_users=extra_users)
+    server = PrivHelperServer(
+        socket_path=args.socket,
+        allowed_uids=allowed_uids,
+        socket_group=args.socket_group or None,
+    )
 
     def _handle_sig(_signum: int, _frame: Any) -> None:
         server.stop()
@@ -865,7 +1033,7 @@ def main(argv: list[str] | None = None) -> int:
     signal.signal(signal.SIGINT, _handle_sig)
 
     server.bind()
-    logger.info("Listening on %s (allowed_uids=%s)", sock_path, sorted(server.allowed_uids))
+    logger.info("Listening on %s (allowed_uids=%s)", args.socket, sorted(server.allowed_uids))
     try:
         server.serve_forever()
     finally:

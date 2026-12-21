@@ -580,6 +580,21 @@ async def api_service_restart(unit: str):
     if unit not in allowed_units:
         raise HTTPException(status_code=404, detail="Service not found")
 
+    from .. import priv_helper
+
+    client = priv_helper.get_client()
+    if client is not None and unit in priv_helper.ALLOWED_SYSTEMD_UNITS:
+        loop = asyncio.get_event_loop()
+        try:
+            ok = await loop.run_in_executor(
+                None, lambda: client.systemctl_action("restart", unit)
+            )
+        except priv_helper.PrivHelperError as exc:
+            raise HTTPException(status_code=500, detail=str(exc))
+        if not ok:
+            raise HTTPException(status_code=500, detail="systemctl restart failed")
+        return {"ok": True}
+
     try:
         proc = await asyncio.create_subprocess_exec(
             "systemctl", "restart", unit,

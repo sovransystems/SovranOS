@@ -72,16 +72,36 @@ def create_router(
     @router.get("/api/migration/password-status")
     async def api_migration_password_status():
         """Return whether a migration-generated password is awaiting acknowledgement."""
+        from .. import priv_helper
+
+        client = priv_helper.get_client()
+        if client is not None:
+            res = await asyncio.get_event_loop().run_in_executor(
+                None, lambda: client.password_migration("status")
+            )
+            pw = res.get("password")
+            return {"pending": True, "password": pw} if pw else {"pending": False}
         pw = sp.migration_pending()
         return {"pending": True, "password": pw} if pw else {"pending": False}
 
     @router.post("/api/migration/password-acknowledge")
     async def api_migration_password_acknowledge():
         """Acknowledge the migration password: apply it to /etc/shadow and the display copy."""
+        from .. import priv_helper
+
+        client = priv_helper.get_client()
         try:
-            ok = await asyncio.get_event_loop().run_in_executor(None, sp.acknowledge_migration)
+            if client is not None:
+                res = await asyncio.get_event_loop().run_in_executor(
+                    None, lambda: client.password_migration("acknowledge")
+                )
+                ok = bool(res.get("acknowledged"))
+            else:
+                ok = await asyncio.get_event_loop().run_in_executor(None, sp.acknowledge_migration)
         except subprocess.CalledProcessError as exc:
             raise HTTPException(status_code=500, detail=(exc.stderr or "chpasswd failed").strip())
+        except priv_helper.PrivHelperError as exc:
+            raise HTTPException(status_code=500, detail=str(exc))
         if not ok:
             raise HTTPException(status_code=404, detail="No migration password pending.")
         return {"ok": True}
@@ -131,18 +151,22 @@ def create_router(
         if cfg.get("role", "server_plus_desktop") != "node":
             raise HTTPException(status_code=400, detail="Upgrade is only available for the Node role.")
 
+        from .. import priv_helper
+
+        client = priv_helper.get_client()
         try:
-            with open("/etc/nixos/role-state.nix", "w") as f:
-                f.write(ROLE_STATE_NIX)
-        except OSError as exc:
+            if client is not None:
+                await asyncio.get_event_loop().run_in_executor(None, client.write_role_state)
+            else:
+                with open("/etc/nixos/role-state.nix", "w") as f:
+                    f.write(ROLE_STATE_NIX)
+        except (OSError, priv_helper.PrivHelperError) as exc:
             raise HTTPException(status_code=500, detail=f"Failed to write role-state.nix: {exc}")
 
         try:
             os.remove(onboarding_flag)
         except FileNotFoundError:
             pass
-
-        from .. import priv_helper
 
         try:
             await priv_helper.trigger_unit_async(

@@ -142,7 +142,7 @@ _pending_service_starts_lock = Lock()
 BACKUP_LOG         = "/var/log/sovran-hub-backup.log"
 BACKUP_STATUS      = "/var/log/sovran-hub-backup.status"
 BACKUP_LOCK        = "/var/lock/sovran-hub-backup.lock"
-BACKUP_TARGET_FILE = "/run/sovran-hub-backup.target"
+BACKUP_TARGET_FILE = os.environ.get("BACKUP_TARGET_FILE", "/run/sovran-hub-backup.target")
 BACKUP_UNIT        = "sovran-hub-backup.service"
 BACKUP_SCRIPT      = os.path.join(os.path.dirname(os.path.abspath(__file__)), "scripts", "sovran-hub-backup.sh")
 _backup_launch_monotonic: float = 0.0
@@ -185,8 +185,12 @@ AUTOLAUNCH_DISABLE_FLAG = "/var/lib/sovran/hub-autolaunch-disabled"
 
 # ── Hub web authentication ────────────────────────────────────────
 
-# free/root password verify/set/display lives in system_password.py
-HUB_SESSION_SECRET_FILE  = "/var/lib/secrets/hub-session-secret"
+# free/root password verify/set/display lives in system_password.py.
+# Under the unprivileged sovran-hub service (Issue #441), SOVRAN_HUB_STATE_DIR
+# points to /var/lib/sovran-hub (owned 0700 sovran-hub:sovran-hub); it defaults
+# to /var/lib/secrets for backwards compatibility when running directly.
+_HUB_STATE_DIR           = os.environ.get("SOVRAN_HUB_STATE_DIR", "/var/lib/secrets")
+HUB_SESSION_SECRET_FILE  = os.path.join(_HUB_STATE_DIR, "hub-session-secret")
 SESSION_COOKIE_NAME      = "hub_session"
 MANUAL_LOGOUT_COOKIE_NAME = "hub_manual_logout"
 SESSION_MAX_AGE          = 86400  # 24 hours
@@ -199,10 +203,8 @@ MANUAL_LOGOUT_MAX_AGE    = 400 * 86400
 # unit definition changes with every feature toggle — e.g. the Bitcoin
 # PATH).  Without persistence the browser session dies mid-rebuild, the
 # /api/rebuild/status polling starts receiving 401s and the rebuild modal
-# hangs forever showing "Applying changes…".  The file lives in
-# /var/lib/secrets so a security reset wipes it and forces a re-login, like
-# the session secret itself.
-SESSIONS_FILE = "/var/lib/secrets/hub-sessions.json"
+# hangs forever showing "Applying changes…".
+SESSIONS_FILE = os.path.join(_HUB_STATE_DIR, "hub-sessions.json")
 
 # Session store: token → expiry timestamp (float).  Loaded lazily from
 # SESSIONS_FILE on first use and written back on every meaningful change.
@@ -1159,6 +1161,15 @@ def _get_internal_ip() -> str:
 def _save_internal_ip(ip: str):
     """Write the internal IP to a file so credentials can reference it."""
     if ip and ip != "unavailable":
+        from . import priv_helper
+
+        client = priv_helper.get_client()
+        if client is not None and INTERNAL_IP_FILE == "/var/lib/secrets/internal-ip":
+            try:
+                client.write_internal_ip(ip)
+                return
+            except priv_helper.PrivHelperError:
+                return
         try:
             os.makedirs(os.path.dirname(INTERNAL_IP_FILE), exist_ok=True)
             with open(INTERNAL_IP_FILE, "w") as f:
@@ -1467,6 +1478,15 @@ def _resolve_all_addresses(domain: str) -> list[str]:
 
 def _trigger_hosts_update() -> None:
     """Start the sovran-hosts-update systemd service (best-effort, no-op if unavailable)."""
+    from . import priv_helper
+
+    client = priv_helper.get_client()
+    if client is not None and SOVRAN_HOSTS_SERVICE in priv_helper.ALLOWED_SYSTEMD_UNITS:
+        try:
+            client.systemctl_action("start", SOVRAN_HOSTS_SERVICE)
+            return
+        except priv_helper.PrivHelperError:
+            return
     try:
         subprocess.run(
             ["systemctl", "start", SOVRAN_HOSTS_SERVICE],
@@ -2444,6 +2464,15 @@ def _apply_wallet_acls() -> bool:
     setfacl is tried; if it is not available the function returns False without
     raising so callers can warn the user appropriately.
     """
+    from . import priv_helper
+
+    client = priv_helper.get_client()
+    if client is not None:
+        try:
+            return client.wallet_acl("apply")
+        except priv_helper.PrivHelperError:
+            return False
+
     existing = _get_existing_wallet_paths()
     if not existing:
         return True
@@ -2466,6 +2495,15 @@ def _apply_wallet_acls() -> bool:
 
 def _revoke_wallet_acls() -> bool:
     """Remove the support user's deny ACL from wallet directories."""
+    from . import priv_helper
+
+    client = priv_helper.get_client()
+    if client is not None:
+        try:
+            return client.wallet_acl("revoke")
+        except priv_helper.PrivHelperError:
+            return False
+
     existing = _get_existing_wallet_paths()
     if not existing:
         return True

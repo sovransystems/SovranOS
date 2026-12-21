@@ -504,3 +504,110 @@ def test_domains_save_ddns_urls_delegates_to_helper(monkeypatch, tmp_path: Path)
     finally:
         server.stop()
 
+
+# ── PR 3 Additional Helper Ops & NixOS Hardening Regression Tests ────────────
+
+def test_pr3_write_internal_ip_nostr_pubkey_and_role_state(tmp_path: Path):
+    dispatcher = PrivHelperDispatcher(
+        internal_ip_path=str(tmp_path / "internal-ip"),
+        nostr_pubkey_path=str(tmp_path / "nostr_pubkey"),
+        role_state_path=str(tmp_path / "role-state.nix"),
+        secret_root_prefix=str(tmp_path),
+    )
+    sock_path = str(tmp_path / "helper.sock")
+    server = PrivHelperServer(
+        socket_path=sock_path,
+        dispatcher=dispatcher,
+        allowed_uids=frozenset({os.getuid()}),
+        socket_group=None,
+    )
+    server.start_background()
+    try:
+        client = PrivHelperClient(sock_path)
+        assert client.write_internal_ip("192.168.1.42") == "192.168.1.42"
+        assert (tmp_path / "internal-ip").read_text() == "192.168.1.42"
+        with pytest.raises(PrivHelperValidationError):
+            client.write_internal_ip("192.168.1.42; rm -rf /")
+
+        valid_hex = "a" * 64
+        assert client.write_nostr_pubkey(valid_hex.upper()) == valid_hex
+        assert (tmp_path / "nostr_pubkey").read_text() == valid_hex
+        with pytest.raises(PrivHelperValidationError):
+            client.write_nostr_pubkey("not-a-hex-pubkey")
+
+        client.write_role_state()
+        role_nix = (tmp_path / "role-state.nix").read_text()
+        assert "server_plus_desktop = lib.mkDefault true;" in role_nix
+        with pytest.raises(PrivHelperValidationError):
+            client.write_role_state("arbitrary")
+    finally:
+        server.stop()
+
+
+def test_pr3_eject_backup_drive_rejects_disallowed_paths(tmp_path: Path):
+    server, _, sock_path = _start_test_server(tmp_path)
+    try:
+        client = PrivHelperClient(sock_path)
+        for bad in ("/", "/etc", "/var/lib/lnd", "/run/media/../../etc", "/mnt/"):
+            with pytest.raises(PrivHelperValidationError):
+                client.eject_backup_drive(bad)
+    finally:
+        server.stop()
+
+
+def test_pr3_server_hosts_update_delegates_to_helper(monkeypatch, tmp_path: Path):
+    from sovran_systemsos_web import server as hub_server
+
+    seen_cmds: list[list[str]] = []
+
+    def fake_run(cmd, **kwargs):
+        seen_cmds.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    server, _, sock_path = _start_test_server(tmp_path, run_cmd=fake_run)
+    try:
+        monkeypatch.setenv(SOCKET_ENV_VAR, sock_path)
+        hub_server._trigger_hosts_update()
+        assert seen_cmds == [["systemctl", "--system", "start", "--", "sovran-hosts-update.service"]]
+    finally:
+        server.stop()
+
+
+def test_nixos_module_deprivileges_sovran_hub_web():
+    repo_root = Path(__file__).resolve().parent.parent
+    hub_nix = (repo_root / "modules/core/sovran-hub.nix").read_text()
+
+    # Dedicated unprivileged system user
+    assert "users.users.sovran-hub = {" in hub_nix
+    assert "isSystemUser = true;" in hub_nix
+
+    # Privileged helper service wired with tight socket directory + peercred flags
+    assert "systemd.services.sovran-hub-helper = {" in hub_nix
+    assert 'RuntimeDirectoryMode = "0750";' in hub_nix
+    assert "--allowed-user sovran-hub --socket-group sovran-hub" in hub_nix
+
+    # Extract the sovran-hub-web systemd service block and verify it never runs as root
+    start = hub_nix.index("systemd.services.sovran-hub-web = {")
+    end = hub_nix.index("systemd.services.sovran-hub-backup = {", start)
+    web_block = hub_nix[start:end]
+
+    assert 'User           = "sovran-hub";' in web_block
+    assert 'User           = "root";' not in web_block
+    assert 'SOVRAN_HUB_HELPER_SOCKET = "/run/sovran-hub-helper/helper.sock";' in web_block
+    for hardening in (
+        "NoNewPrivileges         = true;",
+        'CapabilityBoundingSet   = "";',
+        'AmbientCapabilities     = "";',
+        'ProtectSystem           = "strict";',
+        "ProtectHome             = true;",
+        "PrivateTmp              = true;",
+        "RestrictSUIDSGID        = true;",
+        "LockPersonality         = true;",
+    ):
+        assert hardening in web_block, f"Missing systemd hardening directive: {hardening}"
+
+    security_md = (repo_root / "SECURITY.md").read_text()
+    assert "sovran-hub-helper.service" in security_md
+    assert "SO_PEERCRED" in security_md
+
+

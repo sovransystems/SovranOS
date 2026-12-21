@@ -538,6 +538,16 @@ uvicorn.run(
 LAUNCHER
       chmod +x $out/bin/sovran-hub-web
 
+      cat > $out/bin/sovran-hub-helper <<HELPER
+#!${pkgs.python3}/bin/python3
+import os, sys
+base = os.path.join("$out", "lib", "sovran-hub-web")
+sys.path.insert(0, base)
+from sovran_systemsos_web.priv_helper import main
+sys.exit(main())
+HELPER
+      chmod +x $out/bin/sovran-hub-helper
+
       # nwc-wallet / nwc-lnurl binaries are no longer shipped here: the
       # Sovran_Bitcoin flake provides them (env-wrapped nwc-wallet via
       # albyhub.nix, nwc-lnurl.service via lnurl.nix) — single source of truth.
@@ -575,18 +585,120 @@ in
       }
     ];
 
+    # ── Dedicated unprivileged service user for SovranOS Hub (Issue #441) ──
+    users.groups.sovran-hub = {};
+    users.users.sovran-hub = {
+      isSystemUser = true;
+      group        = "sovran-hub";
+      description  = "SovranOS Hub unprivileged web service";
+    };
+
+    # Ensure Hub-owned flags and shared job log/status files are writable by
+    # sovran-hub (and auto-migrated from root on existing upgraded systems).
+    systemd.tmpfiles.rules = [
+      "d /var/lib/sovran 0755 sovran-hub sovran-hub -"
+      "Z /var/lib/sovran - sovran-hub sovran-hub -"
+      "f /var/log/sovran-hub-update.log 0664 root sovran-hub -"
+      "f /var/log/sovran-hub-update.status 0664 root sovran-hub -"
+      "f /var/log/sovran-hub-rebuild.log 0664 root sovran-hub -"
+      "f /var/log/sovran-hub-rebuild.status 0664 root sovran-hub -"
+      "f /var/log/sovran-hub-backup.log 0664 root sovran-hub -"
+      "f /var/log/sovran-hub-backup.status 0664 root sovran-hub -"
+      "f /var/log/sovran-support-audit.log 0664 root sovran-hub -"
+    ];
+
+    # Narrow root-privileged helper serving strictly allowlisted operations
+    # over a SO_PEERCRED-authenticated Unix socket (/run/sovran-hub-helper).
+    systemd.services.sovran-hub-helper = {
+      description = "SovranOS Hub Privileged Helper";
+      wantedBy    = [ "multi-user.target" ];
+      before      = [ "sovran-hub-web.service" ];
+      after       = [ "local-fs.target" "systemd-tmpfiles-setup.service" ];
+
+      serviceConfig = {
+        ExecStart = "${sovran-hub-web}/bin/sovran-hub-helper --socket /run/sovran-hub-helper/helper.sock --allowed-user sovran-hub --socket-group sovran-hub";
+        ExecStartPost = "${pkgs.bash}/bin/bash -c 'for _ in $(${pkgs.coreutils}/bin/seq 1 50); do [ -S /run/sovran-hub-helper/helper.sock ] && exit 0; ${pkgs.coreutils}/bin/sleep 0.1; done; exit 1'";
+        Restart        = "on-failure";
+        RestartSec     = "2s";
+        User           = "root";
+        Group          = "sovran-hub";
+        RuntimeDirectory     = "sovran-hub-helper";
+        RuntimeDirectoryMode = "0750";
+        PrivateTmp              = true;
+        LockPersonality         = true;
+        RestrictRealtime        = true;
+        SystemCallArchitectures = "native";
+        StandardOutput = "journal";
+        StandardError  = "journal";
+      };
+
+      path = [
+        pkgs.bash
+        pkgs.coreutils
+        pkgs.findutils
+        pkgs.shadow
+        pkgs.acl
+        pkgs.util-linux
+        pkgs.glib # gio, for GVfs session eject of USB backup drives
+        config.systemd.package
+      ]
+      ++ lib.optionals config.services.udisks2.enable [ config.services.udisks2.package ];
+    };
+
     systemd.services.sovran-hub-web = {
       description = "SovranOS Hub Web Interface";
       wantedBy    = [ "multi-user.target" ];
-      after       = [ "network.target" ];
+      after       = [ "network.target" "sovran-hub-helper.service" "systemd-tmpfiles-setup.service" ];
+      wants       = [ "sovran-hub-helper.service" ];
       conflicts   = [ "sovran-hub-reboot.service" ];
+
+      environment = {
+        SOVRAN_HUB_HELPER_SOCKET = "/run/sovran-hub-helper/helper.sock";
+        SOVRAN_HUB_STATE_DIR     = "/var/lib/sovran-hub";
+        BACKUP_TARGET_FILE       = "/run/sovran-hub/backup.target";
+      };
 
       serviceConfig = {
         ExecStart      = "${sovran-hub-web}/bin/sovran-hub-web";
         Restart        = "on-failure";
         RestartPreventExitStatus = "SIGTERM";
         RestartSec     = "5s";
-        User           = "root";
+        User           = "sovran-hub";
+        Group          = "sovran-hub";
+        StateDirectory       = "sovran-hub";
+        StateDirectoryMode   = "0700";
+        RuntimeDirectory     = "sovran-hub";
+        RuntimeDirectoryMode = "0755";
+        # Systemd hardening: the HTTP-facing process holds zero root
+        # capabilities and cannot write outside its own state/log paths.
+        NoNewPrivileges         = true;
+        CapabilityBoundingSet   = "";
+        AmbientCapabilities     = "";
+        ProtectSystem           = "strict";
+        ProtectHome             = true;
+        PrivateTmp              = true;
+        ProtectKernelTunables   = true;
+        ProtectKernelModules    = true;
+        ProtectKernelLogs       = true;
+        ProtectControlGroups    = true;
+        LockPersonality         = true;
+        RestrictRealtime        = true;
+        RestrictSUIDSGID        = true;
+        RestrictNamespaces      = true;
+        SystemCallArchitectures = "native";
+        ReadWritePaths = [
+          "/var/lib/sovran-hub"
+          "/var/lib/sovran"
+          "/run/sovran-hub"
+          "/run/sovran-hub-helper"
+          "-/var/log/sovran-hub-update.log"
+          "-/var/log/sovran-hub-update.status"
+          "-/var/log/sovran-hub-rebuild.log"
+          "-/var/log/sovran-hub-rebuild.status"
+          "-/var/log/sovran-hub-backup.log"
+          "-/var/log/sovran-hub-backup.status"
+          "-/var/log/sovran-support-audit.log"
+        ];
         StandardOutput = "journal";
         StandardError  = "journal";
       };
@@ -621,6 +733,9 @@ in
       conflicts        = [ "sovran-hub-reboot.service" ];
       restartIfChanged = false;   # Don't let nixos-rebuild kill an in-flight backup
       stopIfChanged    = false;   # Don't stop it during activation either
+      environment = {
+        BACKUP_TARGET_FILE = "/run/sovran-hub/backup.target";
+      };
       path = [
         pkgs.bash
         pkgs.gawk
