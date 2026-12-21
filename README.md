@@ -91,10 +91,10 @@ For strong operational security, **keep your dedicated Bitcoin/home server separ
 | :--- | :--- | :--- | :--- |
 | **CPU** | 64-bit Intel/AMD (~3 yrs old or newer) | Same as Node | 64-bit Intel/AMD (~2018+) |
 | **RAM** | 16 GB | 32 GB | 16 GB |
-| **Storage** | Single ≥2 TB NVMe *(or 256 GB+ OS + ≥2 TB data drive)* | 256 GB+ NVMe (OS) + ≥2 TB NVMe (timechain) | 256 GB SSD |
+| **Storage** | 256 GB+ NVMe (OS) + ≥2 TB NVMe (timechain) *(recommended; single ≥2 TB NVMe also supported)* | 256 GB+ NVMe (OS) + ≥2 TB NVMe (timechain) | 256 GB SSD |
 | **Network** | Unmetered, ~200 Mbps down / 50 Mbps up | Same as Node + router port forwarding & domain | Any broadband |
 
-*(Single-drive full archival Bitcoin Nodes are supported on ≥2 TB drives — see [Single-Drive & VM Testing Guide](docs/single-drive-bitcoin-node.md). Local LAN HTTPS and zero-config private mesh VPN remote access are next on our active roadmap — see [Issues](https://github.com/sovransystems/SovranOS/issues) to follow or contribute.)*
+*(Two drives are recommended to isolate constant Bitcoin/Electrs disk writes from the OS drive and preserve the timechain across OS reinstalls — see [Storage & VM Testing Guide](docs/single-drive-bitcoin-node.md). Local LAN HTTPS and mesh VPN remote access are next on our [Issues](https://github.com/sovransystems/SovranOS/issues) roadmap.)*
 
 ### Server + Desktop and your home IP address
 
@@ -189,7 +189,7 @@ Compare the output hash against the contents of `Sovran_SystemsOS-1.2.9.iso.sha2
 <summary><strong>Installing in a virtual machine</strong></summary>
 
 - **RAM:** 8 GB+ for Desktop, 16 GB for Node, 32 GB for Server + Desktop.
-- **Disks:** 256 GB+ thin-provisioned virtual OS disk (VirtIO, SATA, SCSI, or NVMe — USB disks are hidden by the installer). For **Node**, use a single ≥2 TB thin-provisioned virtual disk (full archival), a ≥256 GB virtual disk for VM-only pruned testing (Electrs & Mempool disabled), or a second 2 TB virtual data disk. For **Server + Desktop**, add a second 2 TB thin-provisioned virtual disk. See [Single-Drive & VM Testing Guide](docs/single-drive-bitcoin-node.md).
+- **Disks:** 256 GB+ thin-provisioned virtual OS disk (VirtIO, SATA, SCSI, or NVMe — USB disks are hidden). Add a second 2 TB virtual disk for Server + Desktop or recommended two-drive Node; Node also supports a single ≥2 TB virtual disk (full) or ≥256 GB disk (VM-only pruned testing — see [guide](docs/single-drive-bitcoin-node.md)).
 - **Firmware & network:** UEFI preferred (falls back to GRUB on legacy BIOS); NAT or bridged networking with internet access.
 
 </details>
