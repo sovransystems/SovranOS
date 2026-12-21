@@ -67,6 +67,16 @@ def run_action(
     scope: Literal["system", "user"] = "system",
     method: str = "systemctl",
 ) -> bool:
+    if scope == "system":
+        from . import priv_helper
+
+        client = priv_helper.get_client()
+        if client is not None and unit in priv_helper.ALLOWED_SYSTEMD_UNITS:
+            try:
+                return client.systemctl_action(action, unit)
+            except priv_helper.PrivHelperError:
+                return False
+
     base_cmd = ["systemctl", f"--{scope}", action, unit]
     if scope == "system" and method == "pkexec":
         cmd = ["pkexec", "--user", "root"] + base_cmd

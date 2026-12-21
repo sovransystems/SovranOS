@@ -7,6 +7,8 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException
 
+from .. import priv_helper as _priv_helper
+
 router = APIRouter()
 
 _srv: Any = None
@@ -90,13 +92,20 @@ async def api_reboot():
             status_code=409,
             detail="Cannot restart while a system rebuild is in progress.",
         )
+    _ph = globals().get("_priv_helper")
     try:
-        proc = await asyncio.create_subprocess_exec(
-            "/run/current-system/sw/bin/systemctl", "start", "--no-block", REBOOT_UNIT,
-            stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.DEVNULL,
-        )
-        await proc.wait()
+        if _ph is not None and _ph.get_client() is not None:
+            await _ph.trigger_unit_async(
+                REBOOT_UNIT,
+                systemctl_bin="/run/current-system/sw/bin/systemctl",
+            )
+        else:
+            proc = await asyncio.create_subprocess_exec(
+                "/run/current-system/sw/bin/systemctl", "start", "--no-block", REBOOT_UNIT,
+                stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.DEVNULL,
+            )
+            await proc.wait()
     except Exception:
         raise HTTPException(status_code=500, detail="Failed to initiate reboot")
     return {"ok": True}
@@ -133,25 +142,32 @@ async def api_updates_run():
             pass
         return {"ok": True, "status": "no_updates"}
 
+    _ph = globals().get("_priv_helper")
     _write_update_status("RUNNING")
     try:
-        with open(UPDATE_LOG, "w") as f:
-            f.write("")
+        if _ph is not None and _ph.get_client() is not None:
+            _ph.truncate_log_or_direct("update", UPDATE_LOG)
+        else:
+            with open(UPDATE_LOG, "w") as f:
+                f.write("")
     except OSError:
         pass
 
-    await asyncio.create_subprocess_exec(
-        "systemctl", "reset-failed", UPDATE_UNIT,
-        stdout=asyncio.subprocess.DEVNULL,
-        stderr=asyncio.subprocess.DEVNULL,
-    )
+    if _ph is not None and _ph.get_client() is not None:
+        await _ph.trigger_unit_async(UPDATE_UNIT, reset_failed=True)
+    else:
+        await asyncio.create_subprocess_exec(
+            "systemctl", "reset-failed", UPDATE_UNIT,
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
 
-    proc = await asyncio.create_subprocess_exec(
-        "systemctl", "start", "--no-block", UPDATE_UNIT,
-        stdout=asyncio.subprocess.DEVNULL,
-        stderr=asyncio.subprocess.DEVNULL,
-    )
-    await proc.wait()
+        proc = await asyncio.create_subprocess_exec(
+            "systemctl", "start", "--no-block", UPDATE_UNIT,
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
+        await proc.wait()
 
     return {"ok": True, "status": "started"}
 

@@ -23,6 +23,7 @@ Design invariants
 
 from __future__ import annotations
 
+import asyncio
 import grp
 import json
 import logging
@@ -469,6 +470,7 @@ class PrivHelperDispatcher:
     def _op_verify_system_password(self, params: dict[str, Any]) -> dict[str, Any]:
         username = params.get("username", "free")
         password = params.get("password")
+        heal_display = bool(params.get("heal_display", False))
         if not isinstance(username, str) or username not in ALLOWED_PASSWORD_USERS:
             raise PrivHelperValidationError(f"Disallowed username: {username!r}")
         if not isinstance(password, str) or not password or "\x00" in password:
@@ -478,7 +480,12 @@ class PrivHelperDispatcher:
         else:
             from . import system_password as _syspw
 
-            valid = bool(_syspw.verify_password(password, user=username))
+            valid = bool(_syspw.verify_system_password(password, user=username))
+            if valid and heal_display and username == "free":
+                try:
+                    _syspw.record_known_password(password, only_if_stale=True)
+                except Exception as exc:
+                    logger.warning("Could not heal stale password display copy: %s", exc)
         return {"valid": valid}
 
     def _op_set_system_password(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -753,10 +760,20 @@ class PrivHelperClient:
         res = self.call("write_ddns_urls", {"urls": urls})
         return int(res.get("count", 0))
 
-    def verify_system_password(self, password: str, *, username: str = "free") -> bool:
+    def verify_system_password(
+        self,
+        password: str,
+        *,
+        username: str = "free",
+        heal_display: bool = False,
+    ) -> bool:
         res = self.call(
             "verify_system_password",
-            {"username": username, "password": password},
+            {
+                "username": username,
+                "password": password,
+                "heal_display": heal_display,
+            },
         )
         return bool(res.get("valid"))
 
@@ -784,6 +801,51 @@ def get_client() -> PrivHelperClient | None:
     if not os.path.exists(sock_path):
         return None
     return PrivHelperClient(sock_path)
+
+
+def truncate_log_or_direct(log_key: str, fallback_path: str) -> None:
+    """Truncate a Hub log via the privilege helper when active, else directly."""
+    client = get_client()
+    if client is not None and log_key in ALLOWED_LOG_PATHS:
+        client.truncate_log(log_key)
+        return
+    with open(fallback_path, "w", encoding="utf-8"):
+        pass
+
+
+async def trigger_unit_async(
+    unit: str,
+    *,
+    reset_failed: bool = False,
+    systemctl_bin: str = "systemctl",
+) -> bool:
+    """Trigger a detached systemd unit via the privilege helper when active."""
+    client = get_client()
+    if client is not None and unit in ALLOWED_SYSTEMD_UNITS:
+        loop = asyncio.get_running_loop()
+        if reset_failed:
+            await loop.run_in_executor(
+                None, lambda: client.systemctl_action("reset-failed", unit)
+            )
+        return await loop.run_in_executor(
+            None, lambda: client.systemctl_action("start", unit, no_block=True)
+        )
+
+    if reset_failed:
+        rf_proc = await asyncio.create_subprocess_exec(
+            systemctl_bin, "reset-failed", unit,
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
+        await rf_proc.wait()
+
+    proc = await asyncio.create_subprocess_exec(
+        systemctl_bin, "start", "--no-block", unit,
+        stdout=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    await proc.wait()
+    return proc.returncode == 0
 
 
 # ── CLI Entrypoint (for systemd service in PR 3) ─────────────────────────────

@@ -265,7 +265,17 @@ def create_router(
         Updates /etc/shadow via system_password.set_free_password, which also keeps
         the /var/lib/secrets/free-password display copy in sync.
         """
-        if not sp.verify_system_password(req.current_password):
+        from .. import priv_helper
+
+        client = priv_helper.get_client()
+        loop = asyncio.get_event_loop()
+        if client is not None:
+            pw_ok = await loop.run_in_executor(
+                None, lambda: client.verify_system_password(req.current_password)
+            )
+        else:
+            pw_ok = sp.verify_system_password(req.current_password)
+        if not pw_ok:
             raise HTTPException(status_code=403, detail="Current password is incorrect.")
         if not req.new_password:
             raise HTTPException(status_code=400, detail="New password must not be empty.")
@@ -274,9 +284,14 @@ def create_router(
         if len(req.new_password) < 8:
             raise HTTPException(status_code=400, detail="Password must be at least 8 characters long.")
         try:
-            await asyncio.get_event_loop().run_in_executor(None, sp.set_free_password, req.new_password)
+            if client is not None:
+                await loop.run_in_executor(None, client.set_system_password, req.new_password)
+            else:
+                await loop.run_in_executor(None, sp.set_free_password, req.new_password)
         except subprocess.CalledProcessError as exc:
             raise HTTPException(status_code=500, detail=(exc.stderr or "chpasswd failed").strip())
+        except priv_helper.PrivHelperError as exc:
+            raise HTTPException(status_code=500, detail=str(exc))
         return {"ok": True}
 
     return router

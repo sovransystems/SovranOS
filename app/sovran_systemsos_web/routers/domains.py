@@ -110,6 +110,13 @@ def _load_ddns_urls() -> list[str]:
 
 def _save_ddns_urls(urls: list[str]) -> None:
     """Persist the list of DDNS update URLs to the JSON store (atomic write)."""
+    from .. import priv_helper
+
+    client = priv_helper.get_client()
+    if client is not None and NJALLA_DDNS_URLS_FILE == "/var/lib/njalla/ddns_urls.json":
+        client.write_ddns_urls(urls)
+        return
+
     njalla_dir = os.path.dirname(NJALLA_DDNS_URLS_FILE)
     if njalla_dir:
         os.makedirs(njalla_dir, exist_ok=True)
@@ -149,6 +156,15 @@ def migrate_legacy_njalla_script(*, audit_fn: Callable | None = None) -> None:
 def _run_njalla_ddns() -> None:
     """Ask the DDNS runner to update Njal.la right away (best-effort, non-blocking)."""
     if not _load_ddns_urls():
+        return
+    from .. import priv_helper
+
+    client = priv_helper.get_client()
+    if client is not None:
+        try:
+            client.systemctl_action("start", "sovran-ddns-update.service", no_block=True)
+        except Exception:
+            pass
         return
     try:
         subprocess.run(
@@ -247,19 +263,29 @@ def create_router(
                     },
                 )
 
-        _ensure_domains_dir()
         safe_name = os.path.basename(req.domain_name)
         if safe_name != req.domain_name or not _validate_safe_name(safe_name):
             raise HTTPException(status_code=400, detail="Invalid domain_name")
 
-        base_dir = os.path.abspath(DOMAINS_DIR)
-        domain_path = os.path.abspath(os.path.join(base_dir, safe_name))
-        if not domain_path.startswith(base_dir + os.sep):
-            raise HTTPException(status_code=400, detail="Invalid domain_name")
+        from .. import priv_helper
 
-        with open(domain_path, "w") as f:
-            f.write(normalized)
-        _chown_to_caddy(domain_path)
+        client = priv_helper.get_client()
+        if (
+            client is not None
+            and DOMAINS_DIR == "/var/lib/domains"
+            and safe_name in priv_helper.ALLOWED_DOMAIN_KEYS
+        ):
+            client.write_domain_file(safe_name, normalized)
+        else:
+            _ensure_domains_dir()
+            base_dir = os.path.abspath(DOMAINS_DIR)
+            domain_path = os.path.abspath(os.path.join(base_dir, safe_name))
+            if not domain_path.startswith(base_dir + os.sep):
+                raise HTTPException(status_code=400, detail="Invalid domain_name")
+
+            with open(domain_path, "w") as f:
+                f.write(normalized)
+            _chown_to_caddy(domain_path)
 
         if req.ddns_url:
             ddns_url = req.ddns_url.strip()
@@ -293,11 +319,20 @@ def create_router(
     @router.post("/api/domains/set-email")
     async def api_domains_set_email(req: DomainSetEmailRequest):
         """Save the SSL certificate email address."""
-        _ensure_domains_dir()
-        email_path = os.path.join(DOMAINS_DIR, "sslemail")
-        with open(email_path, "w") as f:
-            f.write(req.email.strip())
-        _chown_to_caddy(email_path)
+        from .. import priv_helper
+
+        client = priv_helper.get_client()
+        if client is not None and DOMAINS_DIR == "/var/lib/domains":
+            try:
+                client.write_domain_file("sslemail", req.email.strip())
+            except priv_helper.PrivHelperValidationError as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
+        else:
+            _ensure_domains_dir()
+            email_path = os.path.join(DOMAINS_DIR, "sslemail")
+            with open(email_path, "w") as f:
+                f.write(req.email.strip())
+            _chown_to_caddy(email_path)
 
         loop = asyncio.get_event_loop()
         await loop.run_in_executor(None, _reload_caddy_for_domain_change)

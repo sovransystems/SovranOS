@@ -779,6 +779,12 @@ def _check_password(submitted: str) -> bool:
 
     On success, heal a stale display copy with the password the user just
     proved (e.g. changed in GNOME Settings or the pre-upgrade Hub)."""
+    from . import priv_helper
+
+    client = priv_helper.get_client()
+    if client is not None:
+        return client.verify_system_password(submitted, heal_display=True)
+
     if not sp.verify_system_password(submitted):
         return False
     try:
@@ -1866,11 +1872,24 @@ def _resolve_credential(cred: dict) -> dict | None:
             return {"label": label, "value": "", "unknown": True, "hint": hint}
         return {"label": label, "value": prefix + pw + suffix, "multiline": multiline}
 
-    try:
-        with open(filepath, "r") as f:
-            raw = f.read().strip()
-    except (FileNotFoundError, PermissionError):
-        return None
+    from . import priv_helper
+
+    client = priv_helper.get_client()
+    if client is not None and filepath in priv_helper.ALLOWED_SECRET_PATHS:
+        try:
+            content = client.read_secret(filepath)
+        except priv_helper.PrivHelperError as exc:
+            logger.warning("Privilege helper failed to read %s: %s", filepath, exc)
+            return None
+        if content is None:
+            return None
+        raw = content.strip()
+    else:
+        try:
+            with open(filepath, "r") as f:
+                raw = f.read().strip()
+        except (FileNotFoundError, PermissionError):
+            return None
 
     if extract:
         # Extract a key=value from an env file (e.g., ADMIN_TOKEN=...)
@@ -2150,6 +2169,15 @@ def _write_hub_overrides(features: dict, nostr_pubkey: str | None, timezone: str
         if last_brace == -1:
             return
         content = content[:last_brace] + "\n" + hub_block + content[last_brace:]
+
+    # When the privilege helper is active and targeting the system custom.nix,
+    # delegate the atomic write across the root boundary.
+    from . import priv_helper
+
+    client = priv_helper.get_client()
+    if client is not None and CUSTOM_NIX == "/etc/nixos/custom.nix":
+        client.write_custom_nix(content)
+        return
 
     # Atomic write: write to a temp file next to custom.nix then rename so the
     # file is never left in a partially-written state if the process is killed.
