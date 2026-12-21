@@ -406,3 +406,101 @@ def test_allowlist_sanity():
     assert "sovran-hub-rebuild.service" in ALLOWED_SYSTEMD_UNITS
     assert "btcpayserver" in ALLOWED_DOMAIN_KEYS
     assert "sslemail" in ALLOWED_DOMAIN_KEYS
+
+
+# ── PR 2 End-to-End Hub Wiring Tests ─────────────────────────────────────────
+
+def test_systemctl_run_action_delegates_to_helper(monkeypatch, tmp_path: Path):
+    from sovran_systemsos_web import systemctl
+
+    seen_cmds: list[list[str]] = []
+
+    def fake_run(cmd, **kwargs):
+        seen_cmds.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    server, _, sock_path = _start_test_server(tmp_path, run_cmd=fake_run)
+    try:
+        monkeypatch.setenv(SOCKET_ENV_VAR, sock_path)
+        # Ensure local systemctl.subprocess.run is NOT called when helper is active
+        monkeypatch.setattr(
+            systemctl.subprocess,
+            "run",
+            lambda *_a, **_kw: (_ for _ in ()).throw(AssertionError("should use helper")),
+        )
+        assert systemctl.run_action("restart", "bitcoind.service") is True
+        assert seen_cmds == [["systemctl", "--system", "restart", "--", "bitcoind.service"]]
+    finally:
+        server.stop()
+
+
+def test_trigger_unit_async_and_truncate_log_delegate_to_helper(monkeypatch, tmp_path: Path):
+    import asyncio
+    from sovran_systemsos_web import priv_helper
+
+    seen_cmds: list[list[str]] = []
+
+    def fake_run(cmd, **kwargs):
+        seen_cmds.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    log_file = tmp_path / "var/log/sovran-hub-rebuild.log"
+    log_file.parent.mkdir(parents=True)
+    log_file.write_text("stale build output\n")
+
+    server, _, sock_path = _start_test_server(tmp_path, run_cmd=fake_run)
+    try:
+        monkeypatch.setenv(SOCKET_ENV_VAR, sock_path)
+        priv_helper.truncate_log_or_direct("rebuild", "/nonexistent/path/unused.log")
+        assert log_file.read_text() == ""
+
+        ok = asyncio.run(
+            priv_helper.trigger_unit_async("sovran-hub-rebuild.service", reset_failed=True)
+        )
+        assert ok is True
+        assert seen_cmds == [
+            ["systemctl", "--system", "reset-failed", "--", "sovran-hub-rebuild.service"],
+            ["systemctl", "--system", "start", "--no-block", "--", "sovran-hub-rebuild.service"],
+        ]
+    finally:
+        server.stop()
+
+
+def test_server_check_password_and_read_credential_delegate_to_helper(monkeypatch, tmp_path: Path):
+    from sovran_systemsos_web import server as hub_server
+
+    zeus_file = tmp_path / "var/lib/secrets/zeus-connect-url"
+    zeus_file.parent.mkdir(parents=True)
+    zeus_file.write_text("lndconnect://127.0.0.1:10009?cert=abc\n")
+
+    server, _, sock_path = _start_test_server(
+        tmp_path,
+        password_verifier=lambda user, pw: user == "free" and pw == "sovereign-pass",
+    )
+    try:
+        monkeypatch.setenv(SOCKET_ENV_VAR, sock_path)
+        assert hub_server._check_password("sovereign-pass") is True
+        assert hub_server._check_password("wrong-pass") is False
+
+        cred = hub_server._resolve_credential(
+            {"label": "Zeus URI", "file": "/var/lib/secrets/zeus-connect-url"}
+        )
+        assert cred is not None
+        assert cred["value"] == "lndconnect://127.0.0.1:10009?cert=abc"
+    finally:
+        server.stop()
+
+
+def test_domains_save_ddns_urls_delegates_to_helper(monkeypatch, tmp_path: Path):
+    from sovran_systemsos_web.routers import domains as domains_router
+
+    server, _, sock_path = _start_test_server(tmp_path)
+    try:
+        monkeypatch.setenv(SOCKET_ENV_VAR, sock_path)
+        url = "https://njal.la/update/?h=cloud&k=abc123&auto"
+        domains_router._save_ddns_urls([url])
+        saved = json.loads((tmp_path / "var/lib/njalla/ddns_urls.json").read_text())
+        assert saved == [url]
+    finally:
+        server.stop()
+

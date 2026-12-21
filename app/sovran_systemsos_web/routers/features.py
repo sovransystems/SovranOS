@@ -189,8 +189,10 @@ async def api_features_toggle(req: FeatureToggleRequest):
     if req.enabled and feat_meta.get("needs_ddns"):
         await loop.run_in_executor(None, _run_njalla_ddns)
 
+    from .. import priv_helper
+
     try:
-        open(_srv.REBUILD_LOG, "w").close()
+        priv_helper.truncate_log_or_direct("rebuild", _srv.REBUILD_LOG)
     except OSError:
         pass
 
@@ -199,17 +201,7 @@ async def api_features_toggle(req: FeatureToggleRequest):
         with _srv._pending_service_starts_lock:
             _srv._pending_service_starts.add(unit_to_start)
 
-    await asyncio.create_subprocess_exec(
-        "systemctl", "reset-failed", _srv.REBUILD_UNIT,
-        stdout=asyncio.subprocess.DEVNULL,
-        stderr=asyncio.subprocess.DEVNULL,
-    )
-    proc = await asyncio.create_subprocess_exec(
-        "systemctl", "start", "--no-block", _srv.REBUILD_UNIT,
-        stdout=asyncio.subprocess.DEVNULL,
-        stderr=asyncio.subprocess.DEVNULL,
-    )
-    await proc.wait()
+    await priv_helper.trigger_unit_async(_srv.REBUILD_UNIT, reset_failed=True)
 
     return {"ok": True, "status": "rebuilding"}
 

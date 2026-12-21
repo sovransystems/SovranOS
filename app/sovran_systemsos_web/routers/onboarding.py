@@ -58,22 +58,14 @@ def create_router(
         except OSError as exc:
             raise HTTPException(status_code=500, detail=f"Could not write flag file: {exc}")
 
+        from .. import priv_helper
+
         try:
-            open(rebuild_log, "w").close()
+            priv_helper.truncate_log_or_direct("rebuild", rebuild_log)
         except OSError:
             pass
 
-        await asyncio.create_subprocess_exec(
-            "systemctl", "reset-failed", rebuild_unit,
-            stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.DEVNULL,
-        )
-        proc = await asyncio.create_subprocess_exec(
-            "systemctl", "start", "--no-block", rebuild_unit,
-            stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.DEVNULL,
-        )
-        await proc.wait()
+        await priv_helper.trigger_unit_async(rebuild_unit, reset_failed=True)
 
         return {"ok": True}
 
@@ -150,13 +142,13 @@ def create_router(
         except FileNotFoundError:
             pass
 
+        from .. import priv_helper
+
         try:
-            proc = await asyncio.create_subprocess_exec(
-                "/run/current-system/sw/bin/systemctl", "start", "--no-block", reboot_unit,
-                stdout=asyncio.subprocess.DEVNULL,
-                stderr=asyncio.subprocess.DEVNULL,
+            await priv_helper.trigger_unit_async(
+                reboot_unit,
+                systemctl_bin="/run/current-system/sw/bin/systemctl",
             )
-            await proc.wait()
         except Exception as exc:
             raise HTTPException(status_code=500, detail=f"Failed to initiate reboot: {exc}")
 

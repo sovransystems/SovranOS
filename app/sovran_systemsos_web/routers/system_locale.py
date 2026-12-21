@@ -80,21 +80,13 @@ def create_router(
         return locale
 
     async def _trigger_rebuild() -> None:
+        from .. import priv_helper
+
         try:
-            open(rebuild_log, "w").close()
+            priv_helper.truncate_log_or_direct("rebuild", rebuild_log)
         except OSError:
             pass
-        await asyncio.create_subprocess_exec(
-            "systemctl", "reset-failed", rebuild_unit,
-            stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.DEVNULL,
-        )
-        proc = await asyncio.create_subprocess_exec(
-            "systemctl", "start", "--no-block", rebuild_unit,
-            stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.DEVNULL,
-        )
-        await proc.wait()
+        await priv_helper.trigger_unit_async(rebuild_unit, reset_failed=True)
 
     @router.get("/api/system/timezones")
     async def api_system_timezones():

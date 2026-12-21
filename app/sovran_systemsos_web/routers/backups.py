@@ -157,6 +157,16 @@ def create_router(
             f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] Starting backup process…",
         )
 
+        from .. import priv_helper
+
+        client = priv_helper.get_client()
+        if client is not None and backup_unit in priv_helper.ALLOWED_SYSTEMD_UNITS:
+            started = await loop.run_in_executor(
+                None, lambda: client.systemctl_action("start", backup_unit, no_block=True)
+            )
+            if started:
+                return {"ok": True, "status": "started", "target": selected_target}
+
         systemctl_bin = "/run/current-system/sw/bin/systemctl"
         if not os.path.exists(systemctl_bin):
             systemctl_bin = shutil.which("systemctl") or ""
