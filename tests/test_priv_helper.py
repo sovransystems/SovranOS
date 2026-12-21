@@ -611,3 +611,40 @@ def test_nixos_module_deprivileges_sovran_hub_web():
     assert "SO_PEERCRED" in security_md
 
 
+def test_non_root_startup_handles_unreadable_secrets(monkeypatch, tmp_path: Path):
+    """Regression: sovran-hub-web startup must never crash with PermissionError
+    when root-only /var/lib/secrets paths are unreadable by the unprivileged user."""
+    from fastapi.testclient import TestClient
+    from sovran_systemsos_web import server as hub_server, support_ops
+
+    # Simulate an unreadable root-only support-session-status path
+    blocked_dir = tmp_path / "blocked-secrets"
+    blocked_dir.mkdir(mode=0o700)
+    blocked_status = blocked_dir / "support-session-status"
+    blocked_status.write_text("{}")
+
+    real_open = open
+
+    def raising_open(path, *args, **kwargs):
+        if str(path) == str(blocked_status):
+            raise PermissionError(13, "Permission denied", str(path))
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr("builtins.open", raising_open)
+    assert support_ops.expire_if_stale(str(blocked_status)) is False
+
+    # Full FastAPI startup + health check under helper socket with unreadable support status
+    srv, _, sock_path = _start_test_server(tmp_path)
+    try:
+        monkeypatch.setenv(SOCKET_ENV_VAR, sock_path)
+        monkeypatch.setattr(hub_server, "SUPPORT_STATUS_FILE", str(blocked_status))
+        monkeypatch.setattr(hub_server, "HUB_SESSION_SECRET_FILE", str(tmp_path / "hub-session-secret"))
+        monkeypatch.setattr(hub_server, "SESSIONS_FILE", str(tmp_path / "hub-sessions.json"))
+        with TestClient(hub_server.app, client=("192.168.1.10", 51234)) as client:
+            resp = client.get("/login")
+            assert resp.status_code == 200
+    finally:
+        srv.stop()
+
+
+
