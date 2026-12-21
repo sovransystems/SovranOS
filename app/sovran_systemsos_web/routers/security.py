@@ -68,6 +68,30 @@ def create_router(
         and returns the new passwords to the caller.  Does NOT reboot — the caller
         must trigger a separate POST /api/reboot after showing the password.
         """
+        new_free_password = generate_diceware_password()
+        new_root_password = generate_diceware_password()
+
+        from .. import priv_helper
+
+        client = priv_helper.get_client()
+        if client is not None:
+            loop = asyncio.get_event_loop()
+            res = await loop.run_in_executor(
+                None, lambda: client.security_reset(new_free_password, new_root_password)
+            )
+            try:
+                os.makedirs(os.path.dirname(security_banner_dismissed_flag), exist_ok=True)
+                with open(security_banner_dismissed_flag, "w"):
+                    pass
+            except OSError:
+                pass
+            return {
+                "ok": True,
+                "new_password": new_free_password,
+                "new_root_password": new_root_password,
+                "errors": list(res.get("errors", [])),
+            }
+
         wipe_paths = [
             "/var/lib/secrets",
             "/var/lib/sovran",
@@ -130,9 +154,6 @@ def create_router(
             logger.warning("MariaDB wipe failed: %s", exc)
             errors.append("mariadb_wipe_failed")
 
-        new_free_password = generate_diceware_password()
-        new_root_password = generate_diceware_password()
-
         for setter, pw, tag in (
             (sp.set_free_password, new_free_password, "free"),
             (sp.set_root_password, new_root_password, "root"),
@@ -165,6 +186,13 @@ def create_router(
         `nix store verify --all` to check binary integrity, and compares the
         current running system to what the flake says it should be.
         """
+        from .. import priv_helper
+
+        client = priv_helper.get_client()
+        if client is not None:
+            loop = asyncio.get_event_loop()
+            return await loop.run_in_executor(None, client.verify_integrity)
+
         # ── 1. Read flake commit ──────────────────────────────────────
         flake_commit = ""
         repo_url = ""

@@ -168,9 +168,28 @@ ALLOWED_PASSWORD_USERS: frozenset[str] = frozenset({"free"})
 ALLOWED_SUPPORT_SUBACTIONS: frozenset[str] = frozenset({
     "enable",
     "disable",
+    "status",
     "lock_wallets",
     "unlock_wallets",
 })
+
+LONG_RUNNING_OP_TIMEOUTS: dict[str, float] = {
+    "verify_integrity": 960.0,
+    "security_reset": 180.0,
+}
+
+SECURITY_RESET_WIPE_PATHS: tuple[str, ...] = (
+    "/var/lib/secrets",
+    "/var/lib/sovran",
+    "/var/lib/sovran-hub",
+    "/root/.ssh",
+    "/home/free/.ssh",
+    "/var/lib/lnd",
+    "/var/lib/vaultwarden",
+    "/etc/nix-bitcoin-secrets",
+    "/home/free/.local/share/Bisq",
+    "/home/free/.bisq",
+)
 
 ALLOWED_MIGRATION_ACTIONS: frozenset[str] = frozenset({"status", "acknowledge"})
 ALLOWED_WALLET_ACL_ACTIONS: frozenset[str] = frozenset({"apply", "revoke"})
@@ -419,6 +438,8 @@ class PrivHelperDispatcher:
             "eject_backup_drive": self._op_eject_backup_drive,
             "get_firewall_ports": self._op_get_firewall_ports,
             "get_bitcoin_sync": self._op_get_bitcoin_sync,
+            "verify_integrity": self._op_verify_integrity,
+            "security_reset": self._op_security_reset,
         }
 
     def dispatch(self, request: dict[str, Any]) -> dict[str, Any]:
@@ -588,9 +609,61 @@ class PrivHelperDispatcher:
             except ValueError as exc:
                 raise PrivHelperValidationError(f"Invalid SSH public key: {exc}") from exc
 
-        if self._support_handler is None:
-            raise PrivHelperError("Support session handler is not configured")
-        return self._support_handler(subaction, ssh_key)
+        if self._support_handler is not None:
+            return self._support_handler(subaction, ssh_key)
+
+        support_user = "sovran-support"
+        support_home = "/var/lib/sovran-support"
+        support_ssh_dir = "/var/lib/sovran-support/.ssh"
+        support_auth_keys = "/var/lib/sovran-support/.ssh/authorized_keys"
+        legacy_key_file = "/var/lib/secrets/support-ssh-key"
+
+        if subaction == "status":
+            try:
+                with open(support_auth_keys, "r", encoding="utf-8") as fh:
+                    return {"active": bool(fh.read().strip())}
+            except OSError:
+                return {"active": False}
+
+        if subaction == "enable":
+            assert ssh_key is not None
+            try:
+                pw = pwd.getpwnam(support_user)
+            except KeyError:
+                return {"ok": False, "error": "sovran-support user does not exist"}
+            os.makedirs(support_home, mode=0o700, exist_ok=True)
+            os.makedirs(support_ssh_dir, mode=0o700, exist_ok=True)
+            os.chown(support_home, pw.pw_uid, pw.pw_gid)
+            os.chown(support_ssh_dir, pw.pw_uid, pw.pw_gid)
+            fd, tmp_keys = tempfile.mkstemp(dir=support_ssh_dir, prefix=".authorized_keys_tmp")
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                    fh.write(ssh_key.strip() + "\n")
+                os.chmod(tmp_keys, 0o600)
+                os.chown(tmp_keys, pw.pw_uid, pw.pw_gid)
+                os.replace(tmp_keys, support_auth_keys)
+            except BaseException:
+                try:
+                    os.unlink(tmp_keys)
+                except OSError:
+                    pass
+                raise
+            os.chown(support_ssh_dir, pw.pw_uid, pw.pw_gid)
+            return {"ok": True}
+
+        if subaction == "disable":
+            for path in (support_auth_keys, legacy_key_file):
+                try:
+                    os.remove(path)
+                except FileNotFoundError:
+                    pass
+            return {"ok": True}
+
+        if subaction == "lock_wallets":
+            return self._op_wallet_acl({"action": "apply"})
+        if subaction == "unlock_wallets":
+            return self._op_wallet_acl({"action": "revoke"})
+        raise PrivHelperValidationError(f"Unsupported support subaction: {subaction!r}")
 
     def _op_write_internal_ip(self, params: dict[str, Any]) -> dict[str, Any]:
         raw_ip = params.get("ip")
@@ -725,6 +798,184 @@ class PrivHelperDispatcher:
             pass
         return {"info": None}
 
+    def _op_verify_integrity(self, _params: dict[str, Any]) -> dict[str, Any]:
+        flake_commit = ""
+        repo_url = ""
+        try:
+            with open("/etc/nixos/flake.lock", "r", encoding="utf-8") as fh:
+                lock_data = json.load(fh)
+            nodes = lock_data.get("nodes", {})
+            root_inputs = nodes.get("root", {}).get("inputs", {})
+            for input_name in root_inputs.values():
+                node_name = (
+                    input_name
+                    if isinstance(input_name, str)
+                    else (input_name[0] if input_name else "")
+                )
+                node = nodes.get(node_name, {})
+                locked = node.get("locked", {})
+                if locked.get("rev"):
+                    flake_commit = locked["rev"]
+                    owner = locked.get("owner", "")
+                    repo = locked.get("repo", "")
+                    if owner and repo:
+                        repo_url = f"https://github.com/{owner}/{repo}/commit/{flake_commit}"
+                    break
+        except Exception:
+            pass
+
+        store_verified = False
+        store_errors: list[str] = []
+        nix_bin = "/run/current-system/sw/bin/nix"
+        if not os.path.exists(nix_bin):
+            nix_bin = shutil.which("nix") or nix_bin
+        try:
+            result = self._run_cmd(
+                [nix_bin, "store", "verify", "--all", "--no-trust"],
+                capture_output=True, text=True, timeout=300, check=False,
+            )
+            combined = ((result.stdout or "") + (result.stderr or "")).strip()
+            if result.returncode == 0:
+                store_verified = True
+            else:
+                store_errors = [line for line in combined.splitlines() if line.strip()]
+        except subprocess.TimeoutExpired:
+            store_errors = ["Verification timed out after 5 minutes."]
+        except Exception as exc:
+            logger.warning("Nix store verification failed: %s", exc)
+            store_errors = ["Verification failed unexpectedly."]
+
+        system_matches = False
+        current_system_path = ""
+        expected_system_path = ""
+        try:
+            current_system_path = os.path.realpath("/run/current-system")
+            tmpdir = tempfile.mkdtemp(prefix="sovran-verify-")
+            try:
+                result_link = os.path.join(tmpdir, "result")
+                result = self._run_cmd(
+                    [
+                        nix_bin, "build",
+                        "/etc/nixos#nixosConfigurations.nixos.config.system.build.toplevel",
+                        "--out-link", result_link,
+                    ],
+                    capture_output=True, text=True, timeout=600,
+                    cwd=tmpdir, check=False,
+                )
+                if result.returncode == 0:
+                    if os.path.islink(result_link):
+                        expected_system_path = os.path.realpath(result_link)
+                        system_matches = (current_system_path == expected_system_path)
+                    else:
+                        expected_system_path = "Build succeeded but no result symlink found"
+                else:
+                    logger.warning(
+                        "System verification build failed: %s",
+                        ((result.stderr or result.stdout or "").strip())[:500],
+                    )
+                    expected_system_path = "Build failed"
+            finally:
+                shutil.rmtree(tmpdir, ignore_errors=True)
+        except subprocess.TimeoutExpired:
+            expected_system_path = "Build timed out"
+        except Exception as exc:
+            logger.warning("System verification failed: %s", exc)
+            expected_system_path = "Verification failed"
+
+        return {
+            "flake_commit": flake_commit,
+            "repo_url": repo_url,
+            "store_verified": store_verified,
+            "store_errors": store_errors,
+            "system_matches": system_matches,
+            "current_system_path": current_system_path,
+            "expected_system_path": expected_system_path,
+        }
+
+    def _op_security_reset(self, params: dict[str, Any]) -> dict[str, Any]:
+        new_free = params.get("new_free_password")
+        new_root = params.get("new_root_password")
+        for label, pw in (("new_free_password", new_free), ("new_root_password", new_root)):
+            if (
+                not isinstance(pw, str)
+                or len(pw) < 8
+                or len(pw) > 256
+                or "\x00" in pw
+                or "\n" in pw
+                or "\r" in pw
+            ):
+                raise PrivHelperValidationError(f"Invalid {label}")
+
+        errors: list[str] = []
+        for path in SECURITY_RESET_WIPE_PATHS:
+            if os.path.exists(path):
+                try:
+                    shutil.rmtree(path, ignore_errors=True)
+                except Exception as exc:
+                    logger.warning("Failed to wipe path %s: %s", path, exc)
+                    errors.append("wipe_path_failed")
+
+        # Recreate /var/lib/sovran & /var/lib/sovran-hub with sovran-hub ownership
+        try:
+            pw_hub = pwd.getpwnam("sovran-hub")
+            for d, mode in (("/var/lib/sovran", 0o755), ("/var/lib/sovran-hub", 0o700)):
+                os.makedirs(d, mode=mode, exist_ok=True)
+                os.chown(d, pw_hub.pw_uid, pw_hub.pw_gid)
+        except (KeyError, OSError):
+            pass
+
+        try:
+            result = self._run_cmd(
+                [
+                    "sudo", "-u", "postgres", "psql", "-c",
+                    "SELECT datname FROM pg_database WHERE datistemplate = false AND datname NOT IN ('postgres')",
+                ],
+                capture_output=True, text=True, timeout=30, check=False,
+            )
+            if result.returncode == 0:
+                for line in result.stdout.splitlines():
+                    dbname = line.strip()
+                    if dbname and not dbname.startswith("-") and dbname != "datname":
+                        self._run_cmd(
+                            ["sudo", "-u", "postgres", "dropdb", "--if-exists", dbname],
+                            capture_output=True, text=True, timeout=30, check=False,
+                        )
+        except Exception as exc:
+            logger.warning("Postgres wipe failed: %s", exc)
+            errors.append("postgres_wipe_failed")
+
+        try:
+            result = self._run_cmd(
+                ["mysql", "-u", "root", "-e", "SHOW DATABASES"],
+                capture_output=True, text=True, timeout=30, check=False,
+            )
+            if result.returncode == 0:
+                skip = {"Database", "information_schema", "performance_schema", "mysql", "sys"}
+                for line in result.stdout.splitlines():
+                    dbname = line.strip()
+                    if dbname and dbname not in skip:
+                        self._run_cmd(
+                            ["mysql", "-u", "root", "-e", f"DROP DATABASE IF EXISTS `{dbname}`"],
+                            capture_output=True, text=True, timeout=30, check=False,
+                        )
+        except Exception as exc:
+            logger.warning("MariaDB wipe failed: %s", exc)
+            errors.append("mariadb_wipe_failed")
+
+        from . import system_password as _syspw
+
+        for setter, pw, tag in (
+            (_syspw.set_free_password, new_free, "free"),
+            (_syspw.set_root_password, new_root, "root"),
+        ):
+            try:
+                setter(pw)
+            except Exception as exc:
+                logger.warning("security reset: set %s password failed: %s", tag, exc)
+                errors.append(f"set_{tag}_password_failed")
+
+        return {"ok": True, "errors": errors}
+
 
 # ── Unix-Socket Server ────────────────────────────────────────────────────────
 
@@ -817,6 +1068,9 @@ class PrivHelperServer:
                     return
 
                 request = recv_frame(conn)
+                op_name = request.get("op") if isinstance(request, dict) else None
+                if isinstance(op_name, str) and op_name in LONG_RUNNING_OP_TIMEOUTS:
+                    conn.settimeout(LONG_RUNNING_OP_TIMEOUTS[op_name])
                 result = self.dispatcher.dispatch(request)
                 send_frame(conn, {"ok": True, "result": result})
             except PrivHelperValidationError as exc:
@@ -902,9 +1156,15 @@ class PrivHelperClient:
         self.socket_path = socket_path
         self.timeout = timeout
 
-    def call(self, op: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+    def call(
+        self,
+        op: str,
+        params: dict[str, Any] | None = None,
+        *,
+        timeout: float | None = None,
+    ) -> dict[str, Any]:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
-            sock.settimeout(self.timeout)
+            sock.settimeout(self.timeout if timeout is None else timeout)
             sock.connect(self.socket_path)
             send_frame(sock, {"op": op, "params": params or {}})
             reply = recv_frame(sock)
@@ -1010,6 +1270,22 @@ class PrivHelperClient:
         res = self.call("get_bitcoin_sync")
         info = res.get("info")
         return info if isinstance(info, dict) else None
+
+    def verify_integrity(self) -> dict[str, Any]:
+        return self.call(
+            "verify_integrity",
+            timeout=LONG_RUNNING_OP_TIMEOUTS["verify_integrity"],
+        )
+
+    def security_reset(self, new_free_password: str, new_root_password: str) -> dict[str, Any]:
+        return self.call(
+            "security_reset",
+            {
+                "new_free_password": new_free_password,
+                "new_root_password": new_root_password,
+            },
+            timeout=LONG_RUNNING_OP_TIMEOUTS["security_reset"],
+        )
 
 
 def get_client() -> PrivHelperClient | None:

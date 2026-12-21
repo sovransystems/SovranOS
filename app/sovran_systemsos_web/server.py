@@ -2423,6 +2423,14 @@ def _is_sshd_feature_enabled() -> bool:
 def _is_support_active() -> bool:
     """Check if a per-session support key is currently installed."""
     _expire_support_if_stale()
+    from . import priv_helper
+
+    client = priv_helper.get_client()
+    if client is not None:
+        try:
+            return bool(client.support_session("status").get("active"))
+        except priv_helper.PrivHelperError:
+            return False
     try:
         with open(SUPPORT_USER_AUTH_KEYS, "r") as f:
             return bool(f.read().strip())
@@ -2647,39 +2655,48 @@ def _enable_support(pubkey: str) -> bool:
         pubkey: A validated Ed25519/ECDSA OpenSSH public key string (single line).
     """
     try:
-        use_restricted_user = _ensure_support_user()
+        from . import priv_helper
 
-        if use_restricted_user:
-            os.makedirs(SUPPORT_USER_SSH_DIR, mode=0o700, exist_ok=True)
-            # Atomic write: mkstemp + os.replace
-            fd, tmp_keys = tempfile.mkstemp(
-                dir=SUPPORT_USER_SSH_DIR, prefix=".authorized_keys_tmp"
-            )
-            try:
-                with os.fdopen(fd, "w") as f:
-                    f.write(pubkey.strip() + "\n")
-                os.chmod(tmp_keys, 0o600)
+        client = priv_helper.get_client()
+        if client is not None:
+            res = client.support_session("enable", ssh_public_key=pubkey)
+            if not res.get("ok"):
+                return False
+            use_restricted_user = True
+        else:
+            use_restricted_user = _ensure_support_user()
+
+            if use_restricted_user:
+                os.makedirs(SUPPORT_USER_SSH_DIR, mode=0o700, exist_ok=True)
+                # Atomic write: mkstemp + os.replace
+                fd, tmp_keys = tempfile.mkstemp(
+                    dir=SUPPORT_USER_SSH_DIR, prefix=".authorized_keys_tmp"
+                )
+                try:
+                    with os.fdopen(fd, "w") as f:
+                        f.write(pubkey.strip() + "\n")
+                    os.chmod(tmp_keys, 0o600)
+                    try:
+                        pw = pwd.getpwnam(SUPPORT_USER)
+                        os.chown(tmp_keys, pw.pw_uid, pw.pw_gid)
+                    except Exception:
+                        pass
+                    os.replace(tmp_keys, SUPPORT_USER_AUTH_KEYS)
+                except Exception:
+                    try:
+                        os.unlink(tmp_keys)
+                    except OSError:
+                        pass
+                    raise
                 try:
                     pw = pwd.getpwnam(SUPPORT_USER)
-                    os.chown(tmp_keys, pw.pw_uid, pw.pw_gid)
+                    os.chown(SUPPORT_USER_SSH_DIR, pw.pw_uid, pw.pw_gid)
                 except Exception:
                     pass
-                os.replace(tmp_keys, SUPPORT_USER_AUTH_KEYS)
-            except Exception:
-                try:
-                    os.unlink(tmp_keys)
-                except OSError:
-                    pass
-                raise
-            try:
-                pw = pwd.getpwnam(SUPPORT_USER)
-                os.chown(SUPPORT_USER_SSH_DIR, pw.pw_uid, pw.pw_gid)
-            except Exception:
-                pass
-        else:
-            # Support user could not be created; fail closed rather than
-            # falling back to root's authorized_keys.
-            return False
+            else:
+                # Support user could not be created; fail closed rather than
+                # falling back to root's authorized_keys.
+                return False
 
         acl_applied = _apply_wallet_acls() if use_restricted_user else False
         wallet_paths = _get_existing_wallet_paths()
@@ -2773,17 +2790,23 @@ def _disable_support() -> bool:
         # Cancel any pending expiry timer
         _cancel_expiry_timer()
 
-        # Remove from support user's authorized_keys
-        try:
-            os.remove(SUPPORT_USER_AUTH_KEYS)
-        except FileNotFoundError:
-            pass
+        from . import priv_helper
 
-        # Remove the dedicated key file (legacy path, best-effort)
-        try:
-            os.remove(SUPPORT_KEY_FILE)
-        except FileNotFoundError:
-            pass
+        client = priv_helper.get_client()
+        if client is not None:
+            client.support_session("disable")
+        else:
+            # Remove from support user's authorized_keys
+            try:
+                os.remove(SUPPORT_USER_AUTH_KEYS)
+            except FileNotFoundError:
+                pass
+
+            # Remove the dedicated key file (legacy path, best-effort)
+            try:
+                os.remove(SUPPORT_KEY_FILE)
+            except FileNotFoundError:
+                pass
 
         # Revoke any outstanding wallet unlock
         try:
