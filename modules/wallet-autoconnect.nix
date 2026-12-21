@@ -1,9 +1,14 @@
 { config, pkgs, lib, ... }:
 
-lib.mkIf config.sovran_systemsOS.services.bitcoin {
+let
+  cfg = config.sovran_systemsOS;
+  electrsEnabled = cfg.services.bitcoin && (cfg.bitcoin.pruneMiB == null);
+in
+lib.mkIf cfg.services.bitcoin {
 
   # ── Sparrow Wallet Auto-Connect ─────────────────────────────
-  systemd.services.sparrow-autoconnect = {
+  # Electrs is disabled on pruned nodes, so skip waiting on :50001 there.
+  systemd.services.sparrow-autoconnect = lib.mkIf electrsEnabled {
     description = "Auto-configure Sparrow Wallet to use local Electrs node";
     after = [ "electrs.service" ];
     wantedBy = [ "multi-user.target" ];

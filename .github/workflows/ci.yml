@@ -59,14 +59,14 @@ jobs:
 
       - name: Check bash syntax
         run: |
-          for f in scripts/*.sh; do
+          for f in scripts/*.sh iso/sovran-install-headless.sh; do
             echo "Checking syntax: $f"
             bash -n "$f"
           done
 
       - name: Run ShellCheck (errors)
         run: |
-          shellcheck --severity=error scripts/*.sh
+          shellcheck --severity=error scripts/*.sh iso/sovran-install-headless.sh
 
   nix-eval:
     name: NixOS Flake & Role Evaluation
@@ -121,6 +121,54 @@ jobs:
               in
                 if failed != [] then
                   throw (\"Role ${role} failed assertions: \" + builtins.concatStringsSep \"; \" (map (a: a.message) failed))
+                else
+                  eval.config.system.build.toplevel.drvPath
+            "
+            echo ""
+          done
+
+      - name: Evaluate single-drive Bitcoin Node variants (full & pruned)
+        run: |
+          for variant in single_full single_pruned; do
+            echo "Evaluating Bitcoin Node variant: ${variant}"
+            PRUNE_EXPR=$([ "$variant" = "single_pruned" ] && echo "10000" || echo "null")
+            nix eval --impure --raw --expr "
+              let
+                flake = builtins.getFlake (\"path:\" + toString ./.);
+                nixpkgs = flake.inputs.nixpkgs;
+                eval = nixpkgs.lib.nixosSystem {
+                  modules = [
+                    { nixpkgs.hostPlatform = \"x86_64-linux\"; }
+                    flake.nixosModules.SovranOS
+                    {
+                      fileSystems.\"/\" = {
+                        device = \"/dev/disk/by-label/nixos\";
+                        fsType = \"ext4\";
+                      };
+                      fileSystems.\"/boot/efi\" = {
+                        device = \"/dev/disk/by-label/EFI\";
+                        fsType = \"vfat\";
+                      };
+                      sovran_systemsOS.roles = {
+                        desktop = false;
+                        node = true;
+                        server_plus_desktop = false;
+                      };
+                      sovran_systemsOS.bitcoin = {
+                        singleDrive = true;
+                        pruneMiB = ${PRUNE_EXPR};
+                      };
+                    }
+                  ];
+                };
+                failed = builtins.filter (a: !a.assertion) eval.config.assertions;
+              in
+                if failed != [] then
+                  throw (\"Variant ${variant} failed assertions: \" + builtins.concatStringsSep \"; \" (map (a: a.message) failed))
+                else if eval.config.services.bitcoind.dataDir != \"/var/lib/bitcoind\" then
+                  throw (\"Variant ${variant} expected /var/lib/bitcoind, got \" + eval.config.services.bitcoind.dataDir)
+                else if builtins.elem \"run-media-Second_Drive.mount\" eval.config.systemd.services.bitcoind.requires then
+                  throw (\"Variant ${variant} still requires run-media-Second_Drive.mount\")
                 else
                   eval.config.system.build.toplevel.drvPath
             "

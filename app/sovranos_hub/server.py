@@ -2886,7 +2886,10 @@ app.include_router(
 
 # ── Bitcoin IBD sync helper ───────────────────────────────────────
 
-BITCOIN_DATADIR = "/run/media/Second_Drive/BTCEcoandBackup/Bitcoin_Node"
+BITCOIN_DATADIR = os.environ.get(
+    "SOVRAN_BITCOIN_DATADIR",
+    "/run/media/Second_Drive/BTCEcoandBackup/Bitcoin_Node",
+)
 
 # Simple in-process cache: (timestamp, result)
 _btc_sync_cache: tuple[float, dict | None] = (0.0, None)

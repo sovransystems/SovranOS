@@ -17,6 +17,23 @@
 let
   cfg = config.sovran_systemsOS;
 
+  singleDrive    = cfg.bitcoin.singleDrive;
+  pruneMiB       = cfg.bitcoin.pruneMiB;
+  isPruned       = pruneMiB != null;
+  electrsEnabled = cfg.services.bitcoin && !isPruned;
+
+  btcDataDir =
+    if singleDrive
+    then "/var/lib/bitcoind"
+    else "/run/media/Second_Drive/BTCEcoandBackup/Bitcoin_Node";
+
+  electrsDataDir =
+    if singleDrive
+    then "/var/lib/electrs"
+    else "/run/media/Second_Drive/BTCEcoandBackup/Electrs_Data";
+
+  mountDeps = lib.optionals (!singleDrive) [ "run-media-Second_Drive.mount" ];
+
   # ── NWC environment for the Sovran Hub web app ─────────────────
   # The Hub's web package provides nwc-wallet and nwc-lnurl binaries that
   # need to know where Alby Hub and LND are.  Sovran_Bitcoin's modules
@@ -49,6 +66,13 @@ let
       else "wss://relay.getalby.com,wss://relay2.getalby.com";
   };
 in {
+  assertions = [
+    {
+      assertion = (!isPruned) || (pruneMiB >= 550);
+      message = "sovran_systemsOS.bitcoin.pruneMiB must be at least 550 (Bitcoin Core's minimum pruning target in MiB).";
+    }
+  ];
+
   # ── 1. Map OS options → Sovran_Bitcoin options ─────────────────
   sovran-bitcoin = lib.mkIf cfg.services.bitcoin {
     enable = true;
@@ -56,23 +80,27 @@ in {
     bitcoindTorGossip = cfg.features.bitcoin-tor-gossip;
 
     features = {
-      electrs = true;
+      electrs = !isPruned;
       lnd = true;
       rtl = true;
       btcpayserver = cfg.web.btcpayserver;
-      mempool = cfg.features.mempool;
+      mempool = cfg.features.mempool && !isPruned;
       nwc = cfg.features."nwc-wallets";
       lnurl = cfg.features."nwc-wallets";
     };
   };
 
-  # ── 2. Second_Drive data paths (OS-specific) ──────────────────
+  # ── 2. Bitcoin & Electrs data paths (single-drive or Second_Drive) ──
   services.bitcoind = lib.mkIf cfg.services.bitcoin ({
-    dataDir = "/run/media/Second_Drive/BTCEcoandBackup/Bitcoin_Node";
+    dataDir = btcDataDir;
     # The OS always enables the bitcoind wallet — the Hub and BTCPay need it.
     disablewallet = lib.mkForce false;
     # electrs 0.12.0 (bindex) requires bitcoind's REST interface (rest=1).
-    extraConfig = lib.optionalString (!(options.services.bitcoind ? rest)) "rest=1";
+    extraConfig = lib.optionalString (electrsEnabled && !(options.services.bitcoind ? rest)) "rest=1";
+  } // lib.optionalAttrs isPruned {
+    prune = lib.mkForce pruneMiB;
+    # Bitcoin Core refuses to start when both -txindex and -prune are enabled.
+    txindex = lib.mkForce false;
   } // lib.optionalAttrs cfg.web.btcpayserver {
     rpc.users.btcpayserver.rpcwhitelist = lib.mkForce (lib.unique (config.services.bitcoind.rpc.users.public.rpcwhitelist ++ [
       "setban"
@@ -96,25 +124,25 @@ in {
     ]));
   });
 
-  services.electrs = lib.mkIf cfg.services.bitcoin {
-    dataDir = "/run/media/Second_Drive/BTCEcoandBackup/Electrs_Data";
+  services.electrs = lib.mkIf electrsEnabled {
+    dataDir = electrsDataDir;
   };
 
-  # ── 3. Second_Drive mount dependencies ─────────────────────────
+  # ── 3. Storage mount dependencies (two-drive layout only) ──────
   systemd.services.bitcoind = lib.mkIf cfg.services.bitcoin {
-    requires = [ "run-media-Second_Drive.mount" ];
-    after    = [ "run-media-Second_Drive.mount" ];
+    requires = mountDeps;
+    after    = mountDeps;
     serviceConfig.PrivateUsers = lib.mkForce false;
   };
 
-  systemd.services.electrs = lib.mkIf cfg.services.bitcoin (
+  systemd.services.electrs = lib.mkIf electrsEnabled (
     let
       bitcoind = config.services.bitcoind;
       electrsCfg = config.services.electrs;
       nbLib = config.nix-bitcoin.lib;
     in {
-      requires = lib.mkForce [ "run-media-Second_Drive.mount" ];
-      after    = [ "run-media-Second_Drive.mount" "bitcoind.service" ];
+      requires = lib.mkForce mountDeps;
+      after    = mountDeps ++ [ "bitcoind.service" ];
       wants    = [ "bitcoind.service" ];
     } // lib.optionalAttrs (!(options.services.bitcoind ? rest)) {
       # Fallback when locked against Sovran_Bitcoin <= 1.1.1:
@@ -147,12 +175,14 @@ in {
     requires = lib.mkForce [ ];
   };
 
-  # ── 4. Permission fixup for Second_Drive ───────────────────────
-  systemd.services.sovran-btc-permissions = lib.mkIf cfg.services.bitcoin {
+  # ── 4. Permission fixup for Second_Drive (two-drive layout only) ──
+  # In single-drive mode, Sovran_Bitcoin's bitcoind/electrs modules manage
+  # /var/lib/bitcoind and /var/lib/electrs directly via systemd.tmpfiles.rules.
+  systemd.services.sovran-btc-permissions = lib.mkIf (cfg.services.bitcoin && !singleDrive) {
     description = "Fix Bitcoin/Electrs data directory ownership on second drive";
     wantedBy = [ "multi-user.target" ];
     after  = [ "run-media-Second_Drive.mount" ];
-    before = [ "bitcoind.service" "electrs.service" ];
+    before = [ "bitcoind.service" ] ++ lib.optionals electrsEnabled [ "electrs.service" ];
     serviceConfig = {
       Type = "oneshot";
       RemainAfterExit = true;
@@ -173,18 +203,27 @@ in {
   # nothing listens on.
   networking.firewall.allowedTCPPorts = lib.mkIf cfg.services.bitcoin [ 3051 ];
 
-  # ── 6. NWC / LNURL — Sovran Hub integration ───────────────────
+  # ── 6. NWC / LNURL & Hub Bitcoin datadir wiring ────────────────
   # Sovran_Bitcoin's albyhub.nix and lnurl.nix handle the base services.
-  # This section wires the Hub's web app environment so the Hub can
-  # display NWC status and the nwc-wallet CLI works from the Hub shell.
-  
+  # This section wires the Hub's web app and helper environments so Bitcoin
+  # sync probes work identically in single-drive and two-drive layouts and
+  # NWC status / CLI work from the Hub shell.
+
   services.sovran-lnurl = lib.mkIf cfg.features."nwc-wallets" {
-  # The Hub writes the Lightning Address domain to this file.
+    # The Hub writes the Lightning Address domain to this file.
     domainFile = "/var/lib/domains/lightning";
   };
-  
-  systemd.services.sovran-hub-web.environment = lib.mkIf cfg.features."nwc-wallets"
-    hubNwcEnvironment;
+
+  systemd.services.sovran-hub-web.environment = lib.mkMerge [
+    (lib.mkIf cfg.services.bitcoin {
+      SOVRAN_BITCOIN_DATADIR = btcDataDir;
+    })
+    (lib.mkIf cfg.features."nwc-wallets" hubNwcEnvironment)
+  ];
+
+  systemd.services.sovran-hub-helper.environment = lib.mkIf cfg.services.bitcoin {
+    SOVRAN_BITCOIN_DATADIR = btcDataDir;
+  };
 
   # ── 7. Domain requirements ─────────────────────────────────────
   sovran_systemsOS.domainRequirements = lib.mkIf cfg.services.bitcoin (

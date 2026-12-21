@@ -786,7 +786,10 @@ class PrivHelperDispatcher:
         return {"tcp": sorted(tcp), "udp": sorted(udp)}
 
     def _op_get_bitcoin_sync(self, _params: dict[str, Any]) -> dict[str, Any]:
-        datadir = "/run/media/Second_Drive/BTCEcoandBackup/Bitcoin_Node"
+        datadir = os.environ.get(
+            "SOVRAN_BITCOIN_DATADIR",
+            "/run/media/Second_Drive/BTCEcoandBackup/Bitcoin_Node",
+        )
         try:
             proc = self._run_cmd(
                 ["bitcoin-cli", f"-datadir={datadir}", "getblockchaininfo"],
