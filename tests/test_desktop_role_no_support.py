@@ -42,7 +42,7 @@ def _without_comments(src):
 
 
 def _server_ast():
-    return ast.parse(_read("app", "sovran_systemsos_web", "server.py"))
+    return ast.parse(_read("app", "sovranos_hub", "server.py"))
 
 
 def _fn(tree, name):
@@ -116,7 +116,7 @@ class NixRoleGates(unittest.TestCase):
 class HubRoleConfig(unittest.TestCase):
 
     def setUp(self):
-        self.src = _read("app", "sovran_systemsos_web", "server.py")
+        self.src = _read("app", "sovranos_hub", "server.py")
         self.tree = _server_ast()
 
     def test_desktop_categories_and_features_exclude_support(self):
@@ -145,7 +145,7 @@ class HubRoleConfig(unittest.TestCase):
         self.assertIn("status_code=404", body)
 
     def test_every_support_endpoint_is_guarded(self):
-        support_tree = ast.parse(_read("app", "sovran_systemsos_web", "routers", "support.py"))
+        support_tree = ast.parse(_read("app", "sovranos_hub", "routers", "support.py"))
         guarded = 0
         for node in ast.walk(support_tree):
             if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -171,7 +171,7 @@ class HubRoleConfig(unittest.TestCase):
         self.assertEqual(guarded, 6, "expected all six /api/support endpoints")
 
     def test_feature_toggle_enforces_the_role_allowlist(self):
-        features_src = _read("app", "sovran_systemsos_web", "routers", "features.py")
+        features_src = _read("app", "sovranos_hub", "routers", "features.py")
         features_tree = ast.parse(features_src)
         body = _fn_source(features_tree, "api_features_toggle", features_src)
         self.assertIn("ROLE_FEATURES.get(role)", body)
@@ -295,7 +295,7 @@ class DesktopHasNoSshAtAll(unittest.TestCase):
 class FrontendGuards(unittest.TestCase):
 
     def test_support_modal_cannot_open_on_desktop(self):
-        src = _read("app", "sovran_systemsos_web", "static", "js", "support.js")
+        src = _read("app", "sovranos_hub", "static", "js", "support.js")
         for name in ("openSupportModal", "enableSshd", "disableSshd"):
             self.assertIn('_currentRole === "desktop"', _js_function(src, name),
                           f"{name} lacks a Desktop Only guard")
@@ -303,13 +303,13 @@ class FrontendGuards(unittest.TestCase):
         self.assertIn("function openBackupModal", src)
 
     def test_feature_toggle_cannot_enable_ssh_on_desktop(self):
-        src = _read("app", "sovran_systemsos_web", "static", "js", "features.js")
+        src = _read("app", "sovranos_hub", "static", "js", "features.js")
         body = _js_function(src, "performFeatureToggle")
         self.assertIn('featId === "sshd"', body)
         self.assertIn('_currentRole === "desktop"', body)
 
     def test_support_tiles_are_never_rendered_on_desktop(self):
-        src = _read("app", "sovran_systemsos_web", "static", "js", "tiles.js")
+        src = _read("app", "sovranos_hub", "static", "js", "tiles.js")
         body = _js_function(src, "renderSidebarSupport")
         self.assertIn('_currentRole === "desktop"', body)
         self.assertIn("visibleSupportServices", body)
@@ -336,7 +336,7 @@ class DocsDescribeTheRoleDifference(unittest.TestCase):
 # ── Server-backed checks (optional, as in test_support_ssh_control.py) ────────
 
 try:
-    from sovran_systemsos_web import server  # noqa: E402
+    from sovranos_hub import server  # noqa: E402
     HAVE_SERVER = True
 except Exception:
     HAVE_SERVER = False

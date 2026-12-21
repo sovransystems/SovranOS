@@ -21,7 +21,7 @@ _APP_PARENT = os.path.join(_REPO_ROOT, "app")
 if _APP_PARENT not in sys.path:
     sys.path.insert(0, _APP_PARENT)
 
-from sovran_systemsos_web.security_helpers import (  # noqa: E402
+from sovranos_hub.security_helpers import (  # noqa: E402
     LanPolicy,
     LAN_ONLY_IPV4,
     LAN_ONLY_IPV6,
@@ -125,7 +125,7 @@ class LanPolicyConfiguration(unittest.TestCase):
 try:
     from fastapi import FastAPI  # noqa: E402
     from fastapi.testclient import TestClient  # noqa: E402
-    from sovran_systemsos_web.server import LanOnlyMiddleware  # noqa: E402
+    from sovranos_hub.server import LanOnlyMiddleware  # noqa: E402
     HAVE_MIDDLEWARE = True
 except Exception:  # fastapi / sovran_nwc unavailable from this repo
     HAVE_MIDDLEWARE = False
@@ -173,7 +173,7 @@ class LanOnlyMiddlewareOverHttp(unittest.TestCase):
         # The operator whose own device is refused needs to find out why; a
         # scanner must not be able to fill the journal.
         client = TestClient(_app_with(LanPolicy()), client=("203.0.113.9", 51234))
-        with self.assertLogs("sovran_systemsos_web.server", level="WARNING") as seen:
+        with self.assertLogs("sovranos_hub.server", level="WARNING") as seen:
             for _ in range(5):
                 client.get("/ping")
         self.assertEqual(len(seen.records), 1)
@@ -188,7 +188,7 @@ class LanOnlyMiddlewareOverHttp(unittest.TestCase):
             def emit(self, record):
                 records.append(record)
 
-        logger = logging.getLogger("sovran_systemsos_web.server")
+        logger = logging.getLogger("sovranos_hub.server")
         handler = _Collect(level=logging.WARNING)
         logger.addHandler(handler)
         try:
@@ -202,7 +202,7 @@ class LanOnlyMiddlewareOverHttp(unittest.TestCase):
 # ── Wiring, checked from source so it always runs ─────────────────────────────
 
 def _server_source():
-    with open(os.path.join(_APP_PARENT, "sovran_systemsos_web", "server.py"),
+    with open(os.path.join(_APP_PARENT, "sovranos_hub", "server.py"),
               encoding="utf-8") as f:
         return f.read()
 

@@ -44,7 +44,7 @@ class TestBitcoinTorGossipNixWiring(unittest.TestCase):
 class TestBitcoinTorGossipHubWiring(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.server_source = _read("app", "sovran_systemsos_web", "server.py")
+        cls.server_source = _read("app", "sovranos_hub", "server.py")
         cls.registry = _literal_assignment(cls.server_source, "FEATURE_REGISTRY")
 
     def test_feature_is_modal_only_and_explains_risk(self):
@@ -55,7 +55,7 @@ class TestBitcoinTorGossipHubWiring(unittest.TestCase):
         self.assertTrue(any("bandwidth" in detail for detail in feature["details"]))
 
     def test_backend_rejects_gossip_without_bitcoin_service(self):
-        features_source = _read("app", "sovran_systemsos_web", "routers", "features.py")
+        features_source = _read("app", "sovranos_hub", "routers", "features.py")
         self.assertIn(
             "Enable the Bitcoin service before advertising its Tor IBD service.",
             features_source,
@@ -63,7 +63,7 @@ class TestBitcoinTorGossipHubWiring(unittest.TestCase):
 
     def test_core_modal_renders_and_controls_the_option(self):
         frontend = _read(
-            "app", "sovran_systemsos_web", "static", "js", "service-detail.js"
+            "app", "sovranos_hub", "static", "js", "service-detail.js"
         )
         self.assertIn("Tor IBD Service Advertising", frontend)
         self.assertIn("svc-detail-related-feature-btn", frontend)

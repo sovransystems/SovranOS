@@ -1,7 +1,7 @@
 """Tests for the Hub's login throttling.
 
 These exercise the exact production implementation in
-sovran_systemsos_web.security_helpers.LoginThrottle. The clock and the sleep are
+sovranos_hub.security_helpers.LoginThrottle. The clock and the sleep are
 injected, so the tests cover hours of lockout behaviour instantly.
 
 No network access, no filesystem writes, no real delays.
@@ -16,7 +16,7 @@ _APP_PARENT = os.path.join(_REPO_ROOT, "app")
 if _APP_PARENT not in sys.path:
     sys.path.insert(0, _APP_PARENT)
 
-from sovran_systemsos_web.security_helpers import (  # noqa: E402
+from sovranos_hub.security_helpers import (  # noqa: E402
     LoginThrottle,
     LOGIN_FAIL_DELAY,
     LOGIN_FAIL_MAX_DELAY,

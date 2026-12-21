@@ -1,4 +1,4 @@
-"""Tests for the DDNS runner (sovran_systemsos_web.ddns_update).
+"""Tests for the DDNS runner (sovranos_hub.ddns_update).
 
 The runner asks Njal.la to use the address the request came from ("&auto"),
 reads back the address Njal.la recorded and saves it for LiveKit and the Hub.
@@ -23,7 +23,7 @@ _APP_PARENT = os.path.join(_REPO_ROOT, "app")
 if _APP_PARENT not in sys.path:
     sys.path.insert(0, _APP_PARENT)
 
-from sovran_systemsos_web import ddns_update as d  # noqa: E402
+from sovranos_hub import ddns_update as d  # noqa: E402
 
 KEY = "SECRETKEY123"
 AUTO_URL = f"https://njal.la/update/?h=sub.example.com&k={KEY}&auto"

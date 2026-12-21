@@ -94,7 +94,7 @@ class TheHubDoesNotMentionIt(unittest.TestCase):
         self.assertNotIn("mullvad", _read("modules", "core", "sovran-hub.nix").lower())
 
     def test_the_hub_backend_is_untouched(self):
-        self.assertNotIn("mullvad", _read("app", "sovran_systemsos_web", "server.py").lower())
+        self.assertNotIn("mullvad", _read("app", "sovranos_hub", "server.py").lower())
 
     def test_the_desktop_shell_is_untouched(self):
         # The app appears in the GNOME app grid by itself; no folder edit, no

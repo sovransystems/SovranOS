@@ -24,7 +24,7 @@ _ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
 
 
 def _load_system_password():
-    path = os.path.join(_ROOT, "app", "sovran_systemsos_web", "system_password.py")
+    path = os.path.join(_ROOT, "app", "sovranos_hub", "system_password.py")
     spec = importlib.util.spec_from_file_location("system_password_under_test", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -134,8 +134,8 @@ class WrongLibraryMustNotLockTheUserOut(unittest.TestCase):
 
     def test_hint_no_longer_tells_the_user_to_sign_out_blind(self):
         for text in (
-            _read("app", "sovran_systemsos_web", "server.py"),
-            _read("app", "sovran_systemsos_web", "static", "js", "service-detail.js"),
+            _read("app", "sovranos_hub", "server.py"),
+            _read("app", "sovranos_hub", "static", "js", "service-detail.js"),
         ):
             self.assertNotIn("sign out and back in to show it here", text)
 
@@ -155,7 +155,7 @@ class HubUnitMustBeAbleToLoadItsVerifiers(unittest.TestCase):
     def test_no_unix_chkpwd_shortcut(self):
         # unix_chkpwd refuses (and stalls) when invoked outside pam_unix;
         # PAM is the only supported route to it.
-        src = _read("app", "sovran_systemsos_web", "system_password.py")
+        src = _read("app", "sovranos_hub", "system_password.py")
         self.assertNotIn("_verify_via_unix_chkpwd", src)
 
 
@@ -166,7 +166,7 @@ class RootHintMustNotClaimItIsTheFreePassword(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.server = _read("app", "sovran_systemsos_web", "server.py")
+        cls.server = _read("app", "sovranos_hub", "server.py")
 
     def test_root_gets_its_own_hint(self):
         self.assertIn("ROOT_DISPLAY_FILE", self.server)
@@ -202,7 +202,7 @@ class ServiceDetailCannotBeKilledByOneCredential(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.server = _read("app", "sovran_systemsos_web", "server.py")
+        cls.server = _read("app", "sovranos_hub", "server.py")
 
     def test_resolve_credential_guards_system_password_calls(self):
         start = self.server.index("if filepath in (sp.DISPLAY_FILE, sp.ROOT_DISPLAY_FILE):")
