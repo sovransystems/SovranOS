@@ -39,12 +39,22 @@ and the role opens no TCP port in the firewall by default (UDP 5353 for mDNS
 only). `sovran_systemsOS.hub.directPort = true` in `custom.nix` opens port 8937
 if you want to reach a Desktop Only SovranOS Hub from another device.
 
-SovranOS Hub checks every client before showing a login page. It runs as root,
-so it answers only loopback, private, VPN and link-local addresses and turns
-everyone else away. The check goes by the address a connection comes from, so it
-is a second lock and not a reason to forward port 8937: don't. Addresses outside
-the local ranges go in `sovran_systemsOS.hub.extraLanNetworks` in `custom.nix`;
+SovranOS Hub checks every client before showing a login page. It answers only
+loopback, private, VPN and link-local addresses and turns everyone else away.
+The check goes by the address a connection comes from, so it is a second lock
+and not a reason to forward port 8937: don't. Addresses outside the local ranges
+go in `sovran_systemsOS.hub.extraLanNetworks` in `custom.nix`;
 `sovran_systemsOS.hub.lanOnly = false` turns the check off.
+
+The HTTP-facing SovranOS Hub process (`sovran-hub-web.service`) runs as an
+unprivileged `sovran-hub` system user with systemd sandboxing
+(`NoNewPrivileges`, empty `CapabilityBoundingSet`, `ProtectSystem=strict`,
+`ProtectHome=true`). Only strictly allowlisted privileged operations (such as
+updating `custom.nix`, restarting allowlisted services, verifying/changing the
+`free` login password, or triggering update/rebuild/backup oneshots) are
+delegated to a minimal root helper (`sovran-hub-helper.service`) over a
+`SO_PEERCRED`-authenticated Unix domain socket (`/run/sovran-hub-helper/helper.sock`,
+mode `0660`, group `sovran-hub`).
 
 ### Public services and your home IP address
 

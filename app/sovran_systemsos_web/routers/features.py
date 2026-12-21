@@ -177,12 +177,21 @@ async def api_features_toggle(req: FeatureToggleRequest):
         if normalized is None:
             raise HTTPException(status_code=400, detail="Invalid Nostr public key (paste your npub1... key)")
         nostr_pubkey = normalized
-        try:
-            os.makedirs(os.path.dirname(_srv.NOSTR_PUBKEY_FILE), exist_ok=True)
-            with open(_srv.NOSTR_PUBKEY_FILE, "w") as f:
-                f.write(nostr_pubkey)
-        except OSError:
-            pass
+        from .. import priv_helper
+
+        client = priv_helper.get_client()
+        if client is not None and _srv.NOSTR_PUBKEY_FILE == "/var/lib/secrets/nostr_pubkey":
+            try:
+                await loop.run_in_executor(None, client.write_nostr_pubkey, nostr_pubkey)
+            except priv_helper.PrivHelperError:
+                pass
+        else:
+            try:
+                os.makedirs(os.path.dirname(_srv.NOSTR_PUBKEY_FILE), exist_ok=True)
+                with open(_srv.NOSTR_PUBKEY_FILE, "w") as f:
+                    f.write(nostr_pubkey)
+            except OSError:
+                pass
 
     await loop.run_in_executor(None, _srv._write_hub_overrides, features, nostr_pubkey, cur_tz, cur_locale)
 

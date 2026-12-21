@@ -250,12 +250,22 @@ def create_router(
         if not effective_target:
             raise HTTPException(status_code=400, detail="No backup drive specified to eject.")
 
+        from .. import priv_helper
+
+        client = priv_helper.get_client()
         try:
+            if client is not None:
+                return await loop.run_in_executor(
+                    None,
+                    lambda: client.eject_backup_drive(effective_target),
+                )
             return await loop.run_in_executor(
                 None,
                 lambda: _backup_ops.eject_external_drive(effective_target),
             )
         except _backup_ops.DriveEjectError as exc:
             raise HTTPException(status_code=exc.status_code, detail=exc.message)
+        except priv_helper.PrivHelperError as exc:
+            raise HTTPException(status_code=500, detail=str(exc))
 
     return router
