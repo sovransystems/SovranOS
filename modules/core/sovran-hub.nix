@@ -636,6 +636,9 @@ in
         pkgs.bash
         pkgs.coreutils
         pkgs.findutils
+        pkgs.nix
+        pkgs.git
+        pkgs.sudo
         pkgs.shadow
         pkgs.acl
         pkgs.util-linux
@@ -645,7 +648,9 @@ in
         config.systemd.package
       ]
       ++ lib.optionals config.services.udisks2.enable [ config.services.udisks2.package ]
-      ++ lib.optional cfg.services.bitcoin config.services.bitcoind.package;
+      ++ lib.optional cfg.services.bitcoin config.services.bitcoind.package
+      ++ lib.optionals config.services.postgresql.enable [ config.services.postgresql.package ]
+      ++ lib.optionals config.services.mysql.enable [ config.services.mysql.package ];
     };
 
     systemd.services.sovran-hub-web = {

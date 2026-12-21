@@ -690,5 +690,34 @@ def test_custom_nix_read_and_firewall_and_bitcoin_sync_via_helper(monkeypatch, t
         srv.stop()
 
 
+def test_verify_integrity_and_security_reset_validation_via_helper(tmp_path: Path):
+    fake_store_target = tmp_path / "fake-nixos-system"
+    fake_store_target.mkdir()
+
+    def fake_run(cmd, **kwargs):
+        if "verify" in cmd:
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+        if "build" in cmd:
+            out_idx = cmd.index("--out-link") + 1
+            os.symlink(str(fake_store_target), cmd[out_idx])
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    srv, _, sock_path = _start_test_server(tmp_path, run_cmd=fake_run)
+    try:
+        client = PrivHelperClient(sock_path)
+        res = client.verify_integrity()
+        assert res["store_verified"] is True
+        assert res["expected_system_path"] == str(fake_store_target.resolve())
+
+        with pytest.raises(PrivHelperValidationError):
+            client.security_reset("short", "valid-password-123")
+        with pytest.raises(PrivHelperValidationError):
+            client.security_reset("valid-password-123", "bad\npass")
+    finally:
+        srv.stop()
+
+
+
 
 
