@@ -4,9 +4,10 @@
 
 # SovranOS
 
-### The pre-packaged sovereign desktop, Bitcoin node & self-hosting OS built on NixOS.
+### Privacy. Sovereignty. Bitcoin.
 
-**Everything pre-installed and pre-wired out of the box. Zero containers. Atomic rollbacks. 100% AGPL-3.0.**
+**The pre-packaged sovereign desktop, Bitcoin node & self-hosting OS built on NixOS.**  
+Everything pre-installed and pre-wired out of the box · Zero containers · Atomic rollbacks · 100% AGPL-3.0
 
 [![CI](https://github.com/sovransystems/SovranOS/actions/workflows/ci.yml/badge.svg)](https://github.com/sovransystems/SovranOS/actions/workflows/ci.yml)
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL%203.0-blue.svg)](LICENSE)
