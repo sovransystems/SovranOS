@@ -1,28 +1,28 @@
 # Bitcoin Node Storage & VM Testing
 
-SovranOS supports **two-drive** (recommended) and **single-drive** installations for **Node Only**.
+SovranOS recommends a **two-drive setup** (`256 GB+ OS NVMe + ≥2 TB data NVMe`) for production nodes and servers, and also supports **single-drive** installs for **Node Only**.
 
 ## Storage Layouts
 
-| Layout | Disks | Data Paths | Electrs & Mempool | Best For |
-| :--- | :--- | :--- | :---: | :--- |
-| **Two-drive full** *(recommended)* | ≥256 GB OS + ≥2 TB data | `/run/media/Second_Drive/BTCEcoandBackup/...` | Yes | Production Node & Server + Desktop |
-| **Single-drive full** | One ≥2 TB drive | `/var/lib/bitcoind`, `/var/lib/electrs` | Yes | Single-NVMe mini-PCs (full sovereignty) |
-| **Single-drive pruned** *(VM only)* | One ≥256 GB (<2 TB) drive | `/var/lib/bitcoind` (`prune=10000`) | No | VM testing only |
+| Layout | Disks | Data Paths | Redundant OS Snapshots | Electrs & Mempool |
+| :--- | :--- | :--- | :---: | :---: |
+| **Two-drive full** *(recommended)* | ≥256 GB OS + ≥2 TB data | `/run/media/Second_Drive/BTCEcoandBackup/...` | **Yes (5 hourly + 5 daily)** | Yes |
+| **Single-drive full** | One ≥2 TB drive | `/var/lib/bitcoind`, `/var/lib/electrs` | USB backup only | Yes |
+| **Single-drive pruned** *(VM only)* | One ≥256 GB (<2 TB) drive | `/var/lib/bitcoind` (`prune=10000`) | No | No |
 
-### Why two drives is recommended
-- **I/O & wear isolation:** `bitcoind`, `electrs`, and `lnd` write continuously 24/7; a dedicated data drive keeps that wear and I/O load off your OS drive.
-- **Survives OS reinstalls:** Wiping or upgrading the OS drive preserves your synced timechain and Electrs index on the second drive (the installer detects and mounts it as-is).
-- **Local snapshot room:** The second drive also holds `NixOS_Snapshot_Backup` alongside external USB backups (`sovran-hub-backup.sh` excludes the blockchain and Electrs index in both layouts).
+### Why two drives is recommended (key SovranOS advantage)
+- **Automatic redundant OS-drive backups:** `rsnapshot` automatically backs up `/home`, `/var/lib`, `/etc/nixos`, and `/etc/nix-bitcoin-secrets` to `/run/media/Second_Drive/BTCEcoandBackup/NixOS_Snapshot_Backup` (**5 hourly + 5 daily snapshots**). If your main OS drive fails, your system state and synced timechain survive on the second drive (add manual USB backups in SovranOS Hub for off-machine redundancy).
+- **Drive wear & I/O isolation:** `bitcoind`, `electrs`, and `lnd` write 24/7; a dedicated data NVMe keeps that write load off your OS drive.
+- **Instant OS reinstalls:** Wiping or reinstalling the OS drive preserves your synced Bitcoin timechain & Electrs index — the installer detects and mounts the second drive as-is.
 
 ### Why pruned mode is VM-only
-Pruned nodes still verify consensus from Genesis, but drop older block files — which **disables Electrs, Mempool, Sparrow Auto-Link, and historical wallet/LND rescans** (risking fallback to third-party servers). The GUI installer therefore requires `≥2 TB` (full archival) on bare metal and only offers pruned mode inside a detected VM behind an explicit warning.
+Pruned nodes still verify consensus from Genesis, but drop older block files — disabling **Electrs, Mempool, Sparrow Auto-Link, and historical wallet/LND rescans**. The GUI installer enforces `≥2 TB` (full archival) on bare metal and restricts pruned mode to VMs behind an explicit warning.
 
 ---
 
-## Configuration & Headless CLI
+## Options & Headless CLI
 
-The installer writes these options to `/etc/nixos/role-state.nix` (defaults stay `singleDrive = false`, `pruneMiB = null` for two-drive compatibility):
+Defaults stay `singleDrive = false`, `pruneMiB = null` (two-drive compatible). The installer writes these to `/etc/nixos/role-state.nix`:
 
 ```nix
 sovran_systemsOS.bitcoin.singleDrive = true; # /var/lib/bitcoind & /var/lib/electrs
@@ -37,14 +37,12 @@ sudo sovran-install-headless.sh --disk /dev/vda --role node --prune             
 
 ---
 
-## Testing in QEMU/KVM
+## Quick QEMU/KVM Test
 
 ```bash
-# Build ISO & create a thin-provisioned virtual disk (2100G = full, 300G = VM pruned)
 nix build .#nixosConfigurations.sovranos-iso.config.system.build.isoImage
-qemu-img create -f qcow2 /tmp/sovran-node.qcow2 300G
+qemu-img create -f qcow2 /tmp/sovran-node.qcow2 300G   # 300G = VM pruned, 2100G = full
 
-# Boot with Hub forwarded to http://localhost:8937
 qemu-system-x86_64 -enable-kvm -m 8192 -smp 4 -cpu host \
   -cdrom result/iso/*.iso \
   -drive file=/tmp/sovran-node.qcow2,format=qcow2,if=virtio \
@@ -52,10 +50,10 @@ qemu-system-x86_64 -enable-kvm -m 8192 -smp 4 -cpu host \
   -device virtio-net-pci,netdev=net0
 ```
 
-Post-install checks inside the VM:
+Verify inside the booted VM:
 ```bash
 cat /etc/nixos/role-state.nix
 systemctl show -p Requires,After bitcoind.service           # no Second_Drive mount dep
-grep -E '^(prune|txindex)=' /var/lib/bitcoind/bitcoin.conf  # prune=0/txindex=1 (full) or prune=10000 (pruned)
+grep -E '^(prune|txindex)=' /var/lib/bitcoind/bitcoin.conf
 systemctl show -p Environment sovran-hub-helper.service     # SOVRAN_BITCOIN_DATADIR=/var/lib/bitcoind
 ```
