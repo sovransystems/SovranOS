@@ -35,12 +35,23 @@ def _parse_matrix_hub_admin_creds() -> tuple[str, str]:
     admin, so user management also works on systems where that account existed
     before Sovran and its password is unavailable.
     """
-    with open(MATRIX_HUB_ADMIN_FILE, "r") as f:
-        values = dict(
-            line.strip().split("=", 1)
-            for line in f
-            if "=" in line
-        )
+    from .. import priv_helper
+
+    client = priv_helper.get_client()
+    if client is not None and MATRIX_HUB_ADMIN_FILE in priv_helper.ALLOWED_SECRET_PATHS:
+        raw = client.read_secret(MATRIX_HUB_ADMIN_FILE)
+        if raw is None:
+            raise FileNotFoundError(MATRIX_HUB_ADMIN_FILE)
+        lines = raw.splitlines()
+    else:
+        with open(MATRIX_HUB_ADMIN_FILE, "r") as f:
+            lines = f.readlines()
+
+    values = dict(
+        line.strip().split("=", 1)
+        for line in lines
+        if "=" in line
+    )
 
     username = values.get("username", "")
     password = values.get("password", "")

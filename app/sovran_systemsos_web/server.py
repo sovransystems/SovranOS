@@ -247,7 +247,7 @@ SECURITY_BANNER_DISMISSED_FLAG = "/var/lib/sovran/security-banner-dismissed"
 
 SUPPORT_KEY_FILE = "/root/.ssh/sovran_support_authorized"
 AUTHORIZED_KEYS  = "/root/.ssh/authorized_keys"
-SUPPORT_STATUS_FILE = "/var/lib/secrets/support-session-status"
+SUPPORT_STATUS_FILE = os.path.join(_HUB_STATE_DIR, "support-session-status")
 
 SUPPORT_KEY_COMMENT = "sovransystemsos-support"
 
@@ -266,7 +266,7 @@ SUPPORT_USER_AUTH_KEYS    = "/var/lib/sovran-support/.ssh/authorized_keys"
 SUPPORT_AUDIT_LOG = "/var/log/sovran-support-audit.log"
 
 # Time-limited wallet unlock state
-WALLET_UNLOCK_FILE             = "/var/lib/secrets/support-wallet-unlock"
+WALLET_UNLOCK_FILE             = os.path.join(_HUB_STATE_DIR, "support-wallet-unlock")
 WALLET_UNLOCK_DURATION_DEFAULT = 3600  # seconds (1 hour)
 
 # Wallet paths protected by default from the support user
@@ -798,7 +798,18 @@ def _check_password(submitted: str) -> bool:
 
 def _ensure_onboarding_reopened_for_migration() -> None:
     """Re-open onboarding when a migration password disclosure is pending."""
-    if not sp.ensure_migration_pending(_generate_diceware_password):
+    from . import priv_helper
+
+    client = priv_helper.get_client()
+    if client is not None:
+        try:
+            res = client.password_migration("status")
+            pending = bool(res.get("pending"))
+        except priv_helper.PrivHelperError:
+            return
+    else:
+        pending = bool(sp.ensure_migration_pending(_generate_diceware_password))
+    if not pending:
         return
     try:
         os.remove(ONBOARDING_FLAG)
@@ -1186,6 +1197,19 @@ def _get_external_ip() -> str:
     and the runner saves it to EXTERNAL_IP_FILE. Returns "unavailable" until
     the first successful update (and on machines with no DDNS URL, e.g. Desktop).
     """
+    from . import priv_helper
+
+    client = priv_helper.get_client()
+    if client is not None and EXTERNAL_IP_FILE in priv_helper.ALLOWED_SECRET_PATHS:
+        try:
+            raw = client.read_secret(EXTERNAL_IP_FILE)
+            if raw is None:
+                return "unavailable"
+            ip = raw.strip()
+            ipaddress.ip_address(ip)
+            return ip
+        except (priv_helper.PrivHelperError, ValueError):
+            return "unavailable"
     try:
         with open(EXTERNAL_IP_FILE) as f:
             ip = f.read().strip()
@@ -2362,7 +2386,7 @@ def _is_support_active() -> bool:
     try:
         with open(SUPPORT_USER_AUTH_KEYS, "r") as f:
             return bool(f.read().strip())
-    except FileNotFoundError:
+    except OSError:
         return False
 
 
@@ -2388,7 +2412,7 @@ def _get_support_session_info() -> dict:
     try:
         with open(SUPPORT_STATUS_FILE, "r") as f:
             return json.load(f)
-    except (FileNotFoundError, json.JSONDecodeError):
+    except (OSError, json.JSONDecodeError):
         return {}
 
 
@@ -2529,7 +2553,7 @@ def _is_wallet_unlocked() -> bool:
         with open(WALLET_UNLOCK_FILE, "r") as f:
             data = json.load(f)
         return time.time() < data.get("expires_at", 0)
-    except (FileNotFoundError, json.JSONDecodeError, KeyError):
+    except (OSError, json.JSONDecodeError, KeyError):
         return False
 
 
@@ -2547,7 +2571,7 @@ def _get_wallet_unlock_info() -> dict:
             _log_support_audit("WALLET_RELOCKED", "auto-expired")
             return {}
         return data
-    except (FileNotFoundError, json.JSONDecodeError):
+    except (OSError, json.JSONDecodeError):
         return {}
 
 
@@ -2748,7 +2772,7 @@ def _verify_support_removed() -> bool:
         with open(SUPPORT_USER_AUTH_KEYS, "r") as f:
             if f.read().strip():
                 return False
-    except FileNotFoundError:
+    except OSError:
         pass
     return True
 
@@ -3373,7 +3397,7 @@ def _reconcile_expiry_timer() -> None:
     try:
         with open(SUPPORT_STATUS_FILE, "r") as f:
             info = json.load(f)
-    except (FileNotFoundError, json.JSONDecodeError):
+    except (OSError, json.JSONDecodeError):
         _cancel_expiry_timer()
         return
     session_id = info.get("session_id")

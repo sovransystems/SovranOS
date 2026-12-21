@@ -255,7 +255,7 @@ def expire_if_stale(
     try:
         with open(status_file, "r") as f:
             info = json.load(f)
-    except (FileNotFoundError, json.JSONDecodeError):
+    except (OSError, json.JSONDecodeError):
         return False
 
     # Stale-timer guard
