@@ -41,11 +41,11 @@ def _read(*parts):
 
 
 def _support_js():
-    return _read("app", "sovran_systemsos_web", "static", "js", "support.js")
+    return _read("app", "sovranos_hub", "static", "js", "support.js")
 
 
 def _server_source():
-    return _read("app", "sovran_systemsos_web", "server.py")
+    return _read("app", "sovranos_hub", "server.py")
 
 
 def _js_function(src, name):
@@ -122,14 +122,14 @@ class ModalLifecycleCancelsTheRebuildPoll(unittest.TestCase):
         self.assertIn("stopSshdPoll()", body)
 
     def test_state_declares_the_poll_timer(self):
-        state = _read("app", "sovran_systemsos_web", "static", "js", "state.js")
+        state = _read("app", "sovranos_hub", "static", "js", "state.js")
         self.assertIn("_sshdPollTimer", state)
 
 
 # ── Backend wiring (always runs) ──────────────────────────────────────────────
 
 def _toggle_source():
-    src = _read("app", "sovran_systemsos_web", "routers", "features.py")
+    src = _read("app", "sovranos_hub", "routers", "features.py")
     start = src.index("async def api_features_toggle")
     end = src.index("@router.", start)
     return src[start:end]
@@ -172,7 +172,7 @@ except Exception:
     sys.modules["sovran_nwc.nwc_hub_manager"] = _mgr
 
 try:
-    from sovran_systemsos_web import server  # noqa: E402
+    from sovranos_hub import server  # noqa: E402
     HAVE_SERVER = True
 except Exception:
     HAVE_SERVER = False

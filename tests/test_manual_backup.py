@@ -17,7 +17,7 @@ _APP_PARENT = os.path.join(_REPO_ROOT, "app")
 if _APP_PARENT not in sys.path:
     sys.path.insert(0, _APP_PARENT)
 
-from sovran_systemsos_web import backup_ops  # noqa: E402
+from sovranos_hub import backup_ops  # noqa: E402
 
 
 def _read(*rel_parts: str) -> str:
@@ -360,7 +360,7 @@ class TestBackupScriptEndToEnd(unittest.TestCase):
     """Execute sovran-hub-backup.sh in an isolated sandbox to verify runtime behavior."""
 
     SCRIPT_PATH = os.path.join(
-        _REPO_ROOT, "app", "sovran_systemsos_web", "scripts", "sovran-hub-backup.sh"
+        _REPO_ROOT, "app", "sovranos_hub", "scripts", "sovran-hub-backup.sh"
     )
 
     def _write_exe(self, directory: str, name: str, body: str) -> str:
@@ -602,7 +602,7 @@ class TestHubWiringAndFrontendInvariants(unittest.TestCase):
 
     def test_backup_script_bash_syntax(self):
         script = os.path.join(
-            _REPO_ROOT, "app", "sovran_systemsos_web", "scripts", "sovran-hub-backup.sh"
+            _REPO_ROOT, "app", "sovranos_hub", "scripts", "sovran-hub-backup.sh"
         )
         res = subprocess.run(["bash", "-n", script], capture_output=True, text=True, timeout=10)
         self.assertEqual(res.returncode, 0, msg=res.stderr)
@@ -621,9 +621,9 @@ class TestHubWiringAndFrontendInvariants(unittest.TestCase):
         self.assertIn("sovran-hub-reboot.service", block)
 
     def test_server_wires_eject_endpoint_recovery_and_reboot_guard(self):
-        server = _read("app", "sovran_systemsos_web", "server.py")
-        backups_router = _read("app", "sovran_systemsos_web", "routers", "backups.py")
-        updates_router = _read("app", "sovran_systemsos_web", "routers", "updates.py")
+        server = _read("app", "sovranos_hub", "server.py")
+        backups_router = _read("app", "sovranos_hub", "routers", "backups.py")
+        updates_router = _read("app", "sovranos_hub", "routers", "updates.py")
         self.assertIn('@router.post("/api/backup/eject")', backups_router)
         self.assertIn("async def api_backup_eject", backups_router)
         self.assertIn("_backups_router.create_router", server)
@@ -637,7 +637,7 @@ class TestHubWiringAndFrontendInvariants(unittest.TestCase):
         self.assertIn("REBUILD_UNIT", reboot_block)
 
     def test_support_js_guards_shared_modal_and_wires_safe_eject(self):
-        support_js = _read("app", "sovran_systemsos_web", "static", "js", "support.js")
+        support_js = _read("app", "sovranos_hub", "static", "js", "support.js")
         self.assertIn("function isBackupModalActive()", support_js)
         self.assertIn("async function ejectBackupDrive()", support_js)
         self.assertIn('"/api/backup/eject"', support_js)
@@ -650,7 +650,7 @@ class TestHubWiringAndFrontendInvariants(unittest.TestCase):
         self.assertIn("if (isBackupModalActive())", poll_block)
 
     def test_events_js_blocks_restart_dialog_during_backup(self):
-        events_js = _read("app", "sovran_systemsos_web", "static", "js", "events.js")
+        events_js = _read("app", "sovranos_hub", "static", "js", "events.js")
         start = events_js.index("function openRestartConfirmDialog()")
         end = events_js.index("function closeRestartConfirmDialog()", start)
         block = events_js[start:end]

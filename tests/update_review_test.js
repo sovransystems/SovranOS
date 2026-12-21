@@ -23,7 +23,7 @@ const ctx = { console, window: {}, document: { createTextNode: x => x }, AbortCo
   _updatePollFailures: 0, _serverWasDown: false };
 for (const n of names) ctx[n] = element();
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(path.join(__dirname, '../app/sovran_systemsos_web/static/js/update.js'), 'utf8'), ctx);
+vm.runInContext(fs.readFileSync(path.join(__dirname, '../app/sovranos_hub/static/js/update.js'), 'utf8'), ctx);
 (async () => {
   let calls = [];
   let check = {available: true, installed_version: '1.0.0', latest_version: '1.1.0', channel: 'stable', status: 'idle'};

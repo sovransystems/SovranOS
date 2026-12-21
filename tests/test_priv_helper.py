@@ -16,7 +16,7 @@ _APP_DIR = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "app")
 if _APP_DIR not in sys.path:
     sys.path.insert(0, _APP_DIR)
 
-from sovran_systemsos_web.priv_helper import (
+from sovranos_hub.priv_helper import (
     ALLOWED_DOMAIN_KEYS,
     ALLOWED_SECRET_PATHS,
     ALLOWED_SYSTEMD_UNITS,
@@ -411,7 +411,7 @@ def test_allowlist_sanity():
 # ── PR 2 End-to-End Hub Wiring Tests ─────────────────────────────────────────
 
 def test_systemctl_run_action_delegates_to_helper(monkeypatch, tmp_path: Path):
-    from sovran_systemsos_web import systemctl
+    from sovranos_hub import systemctl
 
     seen_cmds: list[list[str]] = []
 
@@ -436,7 +436,7 @@ def test_systemctl_run_action_delegates_to_helper(monkeypatch, tmp_path: Path):
 
 def test_trigger_unit_async_and_truncate_log_delegate_to_helper(monkeypatch, tmp_path: Path):
     import asyncio
-    from sovran_systemsos_web import priv_helper
+    from sovranos_hub import priv_helper
 
     seen_cmds: list[list[str]] = []
 
@@ -467,7 +467,7 @@ def test_trigger_unit_async_and_truncate_log_delegate_to_helper(monkeypatch, tmp
 
 
 def test_server_check_password_and_read_credential_delegate_to_helper(monkeypatch, tmp_path: Path):
-    from sovran_systemsos_web import server as hub_server
+    from sovranos_hub import server as hub_server
 
     zeus_file = tmp_path / "var/lib/secrets/zeus-connect-url"
     zeus_file.parent.mkdir(parents=True)
@@ -492,7 +492,7 @@ def test_server_check_password_and_read_credential_delegate_to_helper(monkeypatc
 
 
 def test_domains_save_ddns_urls_delegates_to_helper(monkeypatch, tmp_path: Path):
-    from sovran_systemsos_web.routers import domains as domains_router
+    from sovranos_hub.routers import domains as domains_router
 
     server, _, sock_path = _start_test_server(tmp_path)
     try:
@@ -556,7 +556,7 @@ def test_pr3_eject_backup_drive_rejects_disallowed_paths(tmp_path: Path):
 
 
 def test_pr3_server_hosts_update_delegates_to_helper(monkeypatch, tmp_path: Path):
-    from sovran_systemsos_web import server as hub_server
+    from sovranos_hub import server as hub_server
 
     seen_cmds: list[list[str]] = []
 
@@ -615,7 +615,7 @@ def test_non_root_startup_handles_unreadable_secrets(monkeypatch, tmp_path: Path
     """Regression: sovran-hub-web startup must never crash with PermissionError
     when root-only /var/lib/secrets paths are unreadable by the unprivileged user."""
     from fastapi.testclient import TestClient
-    from sovran_systemsos_web import server as hub_server, support_ops
+    from sovranos_hub import server as hub_server, support_ops
 
     # Simulate an unreadable root-only support-session-status path
     blocked_dir = tmp_path / "blocked-secrets"
@@ -650,7 +650,7 @@ def test_non_root_startup_handles_unreadable_secrets(monkeypatch, tmp_path: Path
 def test_custom_nix_read_and_firewall_and_bitcoin_sync_via_helper(monkeypatch, tmp_path: Path):
     """Regression: /api/services must read 0600 custom.nix, firewall ports,
     and bitcoin sync via priv_helper without direct root file access."""
-    from sovran_systemsos_web import server as hub_server
+    from sovranos_hub import server as hub_server
 
     custom_file = tmp_path / "etc/nixos/custom.nix"
     custom_file.parent.mkdir(parents=True)

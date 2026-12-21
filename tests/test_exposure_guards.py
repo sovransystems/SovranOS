@@ -37,7 +37,7 @@ class HomeIpWarnings(unittest.TestCase):
     def test_hub_domain_setup_text(self):
         # domain-prereqs.js is the single source for onboarding, feature setup
         # and domain reconfiguration; the notice must follow every variant.
-        js = _read("app", "sovran_systemsos_web", "static", "js", "domain-prereqs.js")
+        js = _read("app", "sovranos_hub", "static", "js", "domain-prereqs.js")
         body = js[js.index("function renderDomainNeedsHtml"):]
         body = body[:body.index("\n}\n")]
         self.assertIn(_PHRASE, body.lower())
@@ -45,7 +45,7 @@ class HomeIpWarnings(unittest.TestCase):
                            "the notice must come after the last variant, not inside one")
 
     def test_hub_upgrade_dialog(self):
-        html = _read("app", "sovran_systemsos_web", "templates", "index.html")
+        html = _read("app", "sovranos_hub", "templates", "index.html")
         dialog = html[html.index('id="upgrade-modal"'):html.index("Security Reset overlay")]
         self.assertIn(_PHRASE, " ".join(dialog.lower().split()))
 

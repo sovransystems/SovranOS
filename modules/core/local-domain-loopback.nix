@@ -86,7 +86,7 @@ let
 
       # ── Step 3: collect valid configured service domains ──────────────────
       # NOTE: The hostname validation regex below must stay in sync with
-      # _SAFE_DOMAIN_RE in app/sovran_systemsos_web/server.py.
+      # _SAFE_DOMAIN_RE in app/sovranos_hub/server.py.
       ENTRIES=""
       for KEY in matrix wordpress nextcloud btcpayserver vaultwarden nostr-rs-relay element-calling lightning; do
         FILE="$DOMAINS_DIR/$KEY"

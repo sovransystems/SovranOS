@@ -21,14 +21,14 @@ _APP_PARENT = _REPO_ROOT / "app"
 if str(_APP_PARENT) not in sys.path:
     sys.path.insert(0, str(_APP_PARENT))
 
-from sovran_systemsos_web import update_scope  # noqa: E402
-from sovran_systemsos_web.update_scope import (  # noqa: E402
+from sovranos_hub import update_scope  # noqa: E402
+from sovranos_hub.update_scope import (  # noqa: E402
     change_affects_system,
     changed_entries,
     is_inert_entry,
 )
 
-SERVER = _REPO_ROOT / "app/sovran_systemsos_web/server.py"
+SERVER = _REPO_ROOT / "app/sovranos_hub/server.py"
 
 # Top level of the repository at 70f4e16 (flake.lock update), abbreviated hashes.
 BASE_TREE = {

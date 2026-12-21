@@ -23,7 +23,7 @@ _APP_PARENT = os.path.join(_REPO_ROOT, "app")
 if _APP_PARENT not in sys.path:
     sys.path.insert(0, _APP_PARENT)
 
-from sovran_systemsos_web.security_helpers import (  # noqa: E402
+from sovranos_hub.security_helpers import (  # noqa: E402
     _nix_escape,
     NPUB_RE,
     _validate_npub,
@@ -38,7 +38,7 @@ from sovran_systemsos_web.security_helpers import (  # noqa: E402
     load_session_store,
     save_session_store,
 )
-from sovran_systemsos_web import support_ops  # noqa: E402
+from sovranos_hub import support_ops  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
@@ -127,7 +127,7 @@ class TestNpubBech32Validation(unittest.TestCase):
 
     def _make_npub(self, payload_bytes: bytes) -> str | None:
         """Build a syntactically valid npub from raw 32-byte payload."""
-        from sovran_systemsos_web.security_helpers import (
+        from sovranos_hub.security_helpers import (
             _bech32_hrp_expand,
             _bech32_polymod,
             _bech32_create_checksum,
@@ -193,7 +193,7 @@ class TestNostrKeyToHex(unittest.TestCase):
     HEX = PUBKEY_BYTES.hex()
 
     def _make_npub(self, payload_bytes: bytes) -> str:
-        from sovran_systemsos_web.security_helpers import (
+        from sovranos_hub.security_helpers import (
             _bech32_create_checksum,
             _bech32_convertbits_encode,
             _BECH32_CHARSET,
@@ -410,7 +410,7 @@ class TestAuthExemptPaths(unittest.TestCase):
     def _get_exempt_paths(self):
         import re
         src = open(
-            os.path.join(_REPO_ROOT, "app", "sovran_systemsos_web", "server.py")
+            os.path.join(_REPO_ROOT, "app", "sovranos_hub", "server.py")
         ).read()
         m = re.search(r"_AUTH_EXEMPT_PATHS\s*=\s*\{([^}]*)\}", src)
         self.assertIsNotNone(m, "_AUTH_EXEMPT_PATHS not found in server.py")
@@ -438,7 +438,7 @@ class TestFrontendAuthRecovery(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         path = os.path.join(
-            _REPO_ROOT, "app", "sovran_systemsos_web", "static", "js", "helpers.js"
+            _REPO_ROOT, "app", "sovranos_hub", "static", "js", "helpers.js"
         )
         with open(path, encoding="utf-8") as f:
             cls.helpers = f.read()
@@ -463,7 +463,7 @@ class TestManualLogoutPersistence(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        path = os.path.join(_REPO_ROOT, "app", "sovran_systemsos_web", "routers", "auth.py")
+        path = os.path.join(_REPO_ROOT, "app", "sovranos_hub", "routers", "auth.py")
         with open(path, encoding="utf-8") as f:
             cls.server = f.read()
 

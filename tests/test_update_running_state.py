@@ -20,7 +20,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SERVER = ROOT / "app/sovran_systemsos_web/server.py"
+SERVER = ROOT / "app/sovranos_hub/server.py"
 
 UPDATE_UNIT = "sovran-hub-update.service"
 REBUILD_UNIT = "sovran-hub-rebuild.service"
@@ -82,7 +82,7 @@ class Harness:
                 body.append(node)
             elif isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "_UNIT_RUNNING_STATES":
                 body.append(node)
-        updates_path = ROOT / "app/sovran_systemsos_web/routers/updates.py"
+        updates_path = ROOT / "app/sovranos_hub/routers/updates.py"
         for node in ast.parse(updates_path.read_text()).body:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name in wanted_updates:
                 node.decorator_list = []

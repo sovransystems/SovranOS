@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SERVER = ROOT / "app/sovran_systemsos_web/server.py"
+SERVER = ROOT / "app/sovranos_hub/server.py"
 
 
 def comparison_namespace():

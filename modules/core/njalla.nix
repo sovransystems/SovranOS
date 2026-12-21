@@ -20,13 +20,13 @@
   # by side as read-only system files. The runner imports the exact same
   # _validate_ddns_url() the Hub API uses — no weaker inline copy.
   environment.etc."sovran/security_helpers.py" = {
-    source = ../../app/sovran_systemsos_web/security_helpers.py;
+    source = ../../app/sovranos_hub/security_helpers.py;
     mode   = "0444";
     user   = "root";
     group  = "root";
   };
   environment.etc."sovran/ddns-update.py" = {
-    source = ../../app/sovran_systemsos_web/ddns_update.py;
+    source = ../../app/sovranos_hub/ddns_update.py;
     mode   = "0444";
     user   = "root";
     group  = "root";
@@ -37,7 +37,7 @@
   # invokes curl directly — no shell interpolation, no script execution.
   # Njal.la is asked to use the address the request came from ("&auto") and
   # reports it back; the runner saves it to /var/lib/secrets/external-ip,
-  # where LiveKit and the Hub read it. See app/sovran_systemsos_web/ddns_update.py.
+  # where LiveKit and the Hub read it. See app/sovranos_hub/ddns_update.py.
   systemd.services.sovran-ddns-update = {
     description = "Sovran Njal.la DDNS update (safe JSON-based runner)";
     wants = [ "network-online.target" ];

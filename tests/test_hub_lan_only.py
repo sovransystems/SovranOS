@@ -45,7 +45,7 @@ class HubChecksItsOwnClients(unittest.TestCase):
         self.assertIn("builtins.all lanNetworkOk cfg.hub.extraLanNetworks", hub)
 
     def test_the_hub_enforces_it_in_its_own_middleware(self):
-        server = _read("app", "sovran_systemsos_web", "server.py")
+        server = _read("app", "sovranos_hub", "server.py")
         self.assertIn("class LanOnlyMiddleware(BaseHTTPMiddleware)", server)
         self.assertIn("app.add_middleware(LanOnlyMiddleware", server)
 

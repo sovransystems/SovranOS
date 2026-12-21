@@ -17,7 +17,7 @@ _APP_PARENT = _REPO_ROOT / "app"
 if str(_APP_PARENT) not in sys.path:
     sys.path.insert(0, str(_APP_PARENT))
 
-from sovran_systemsos_web.update_state import (  # noqa: E402
+from sovranos_hub.update_state import (  # noqa: E402
     effective_update_status,
     reboot_is_pending,
 )
@@ -162,13 +162,13 @@ class TestUpdatePollingWiring(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        js_dir = _REPO_ROOT / "app" / "sovran_systemsos_web" / "static" / "js"
+        js_dir = _REPO_ROOT / "app" / "sovranos_hub" / "static" / "js"
         cls.update_js = (js_dir / "update.js").read_text(encoding="utf-8")
         cls.rebuild_js = (js_dir / "rebuild.js").read_text(encoding="utf-8")
         cls.helpers_js = (js_dir / "helpers.js").read_text(encoding="utf-8")
         cls.events_js = (js_dir / "events.js").read_text(encoding="utf-8")
         cls.template = (
-            _REPO_ROOT / "app" / "sovran_systemsos_web" / "templates" / "index.html"
+            _REPO_ROOT / "app" / "sovranos_hub" / "templates" / "index.html"
         ).read_text(encoding="utf-8")
 
     def test_status_fetches_have_an_abort_timeout(self):
@@ -211,7 +211,7 @@ class TestUpdatePollingWiring(unittest.TestCase):
         if not node:
             self.skipTest("node is not available in this test environment")
         for script in (
-            _REPO_ROOT / "app" / "sovran_systemsos_web" / "static" / "js"
+            _REPO_ROOT / "app" / "sovranos_hub" / "static" / "js"
         ).glob("*.js"):
             result = subprocess.run(
                 [node, "--check", str(script)], capture_output=True, text=True

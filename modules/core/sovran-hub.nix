@@ -456,7 +456,7 @@ let
   '';
 
   sovran-hub-web = pkgs.python3Packages.buildPythonApplication {
-    pname   = "sovran-systemsos-hub-web";
+    pname   = "sovranos-hub-web";
     # Keep the package metadata in lockstep with the version shown in the Hub.
     version = sovranVersion;
     format  = "other";
@@ -478,7 +478,7 @@ let
       runHook preInstall
 
       install -d $out/lib/sovran-hub-web
-      cp -r sovran_systemsos_web $out/lib/sovran-hub-web/
+      cp -r sovranos_hub $out/lib/sovran-hub-web/
 
       cp ${generatedConfig} $out/lib/sovran-hub-web/config.json
       cp ${generatedVersions} $out/lib/sovran-hub-web/versions.json
@@ -488,11 +488,11 @@ let
       cp icons/* $out/share/sovran-hub/icons/ 2>/dev/null || true
 
       install -d $out/share/icons/hicolor/scalable/apps
-      cp sovran_systemsos_web/static/sovran-hub-icon.svg $out/share/icons/hicolor/scalable/apps/sovran-hub.svg
+      cp sovranos_hub/static/sovran-hub-icon.svg $out/share/icons/hicolor/scalable/apps/sovran-hub.svg
 
       for size in 48 128 256 512; do
         install -d $out/share/icons/hicolor/''${size}x''${size}/apps
-        rsvg-convert -w ''${size} -h ''${size} sovran_systemsos_web/static/sovran-hub-icon.svg -o $out/share/icons/hicolor/''${size}x''${size}/apps/sovran-hub.png
+        rsvg-convert -w ''${size} -h ''${size} sovranos_hub/static/sovran-hub-icon.svg -o $out/share/icons/hicolor/''${size}x''${size}/apps/sovran-hub.png
       done
 
       install -d $out/share/applications
@@ -524,7 +524,7 @@ os.environ["SOVRAN_HUB_VERSIONS"] = os.path.join(base, "versions.json")
 os.environ["SOVRAN_HUB_ICONS"]  = os.path.join("$out", "share", "sovran-hub", "icons")
 import uvicorn
 uvicorn.run(
-    "sovran_systemsos_web.server:app",
+    "sovranos_hub.server:app",
     # IPv4 only, on purpose. The desktop launcher uses "localhost", which
     # falls back to 127.0.0.1, and other devices reach the Hub over IPv4 too.
     # An IPv6 listener would admit clients whose global addresses the Hub's own
@@ -543,7 +543,7 @@ LAUNCHER
 import os, sys
 base = os.path.join("$out", "lib", "sovran-hub-web")
 sys.path.insert(0, base)
-from sovran_systemsos_web.priv_helper import main
+from sovranos_hub.priv_helper import main
 sys.exit(main())
 HELPER
       chmod +x $out/bin/sovran-hub-helper
@@ -762,7 +762,7 @@ in
       serviceConfig = {
         Type           = "oneshot";
         User           = "root";
-        ExecStart      = "${pkgs.bash}/bin/bash ${sovran-hub-web}/lib/sovran-hub-web/sovran_systemsos_web/scripts/sovran-hub-backup.sh";
+        ExecStart      = "${pkgs.bash}/bin/bash ${sovran-hub-web}/lib/sovran-hub-web/sovranos_hub/scripts/sovran-hub-backup.sh";
         StandardOutput = "journal";
         StandardError  = "journal";
       };

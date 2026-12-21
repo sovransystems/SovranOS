@@ -177,7 +177,7 @@ class TheHubIsDocumentedAtItsPort(unittest.TestCase):
 
     def test_no_document_still_sends_people_to_port_80(self):
         for name in (("README.md",), ("SECURITY.md",),
-                     ("app", "sovran_systemsos_web", "templates", "index.html")):
+                     ("app", "sovranos_hub", "templates", "index.html")):
             with self.subTest(file=name[-1]):
                 text = _read(*name)
                 self.assertNotRegex(text, r"sovransystemsos\.local(?!:8937)(?![a-z])",

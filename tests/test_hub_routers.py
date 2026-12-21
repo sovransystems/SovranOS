@@ -2,7 +2,7 @@
 
 Verifies:
 1. All extracted routes (NWC, Matrix, Timezone/Locale, Domains, Security,
-   Onboarding, Backups, Network) are mounted on ``sovran_systemsos_web.server.app``
+   Onboarding, Backups, Network) are mounted on ``sovranos_hub.server.app``
    with their expected paths and methods.
 2. ``server.py`` imports cleanly even when the out-of-repo ``sovran_nwc``
    package is absent (unlocking FastAPI security tests in CI).
@@ -25,21 +25,21 @@ _APP_DIR = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "app")
 if _APP_DIR not in sys.path:
     sys.path.insert(0, _APP_DIR)
 
-from sovran_systemsos_web import qr_utils  # noqa: E402
-from sovran_systemsos_web.security_helpers import _bech32_encode  # noqa: E402
+from sovranos_hub import qr_utils  # noqa: E402
+from sovranos_hub.security_helpers import _bech32_encode  # noqa: E402
 
 try:
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
-    from sovran_systemsos_web import server
-    from sovran_systemsos_web.routers import backups as backups_router
-    from sovran_systemsos_web.routers import domains as domains_router
-    from sovran_systemsos_web.routers import matrix as matrix_router
-    from sovran_systemsos_web.routers import network as network_router
-    from sovran_systemsos_web.routers import nwc as nwc_router
-    from sovran_systemsos_web.routers import onboarding as onboarding_router
-    from sovran_systemsos_web.routers import security as security_router
-    from sovran_systemsos_web.routers import system_locale as locale_router
+    from sovranos_hub import server
+    from sovranos_hub.routers import backups as backups_router
+    from sovranos_hub.routers import domains as domains_router
+    from sovranos_hub.routers import matrix as matrix_router
+    from sovranos_hub.routers import network as network_router
+    from sovranos_hub.routers import nwc as nwc_router
+    from sovranos_hub.routers import onboarding as onboarding_router
+    from sovranos_hub.routers import security as security_router
+    from sovranos_hub.routers import system_locale as locale_router
     HAVE_FASTAPI = True
 except Exception:
     HAVE_FASTAPI = False
@@ -154,10 +154,10 @@ class TestMountedRoutesInventory(unittest.TestCase):
         self.assertEqual(missing, set(), f"Missing mounted routes: {missing}")
 
     def test_no_inline_route_decorators_remain_in_server_py(self):
-        """All HTTP routes must live under app/sovran_systemsos_web/routers/."""
+        """All HTTP routes must live under app/sovranos_hub/routers/."""
         import ast
 
-        server_path = os.path.join(_APP_DIR, "sovran_systemsos_web", "server.py")
+        server_path = os.path.join(_APP_DIR, "sovranos_hub", "server.py")
         with open(server_path, encoding="utf-8") as fh:
             tree = ast.parse(fh.read())
         inline_routes = []
@@ -175,7 +175,7 @@ class TestMountedRoutesInventory(unittest.TestCase):
 
     def test_hub_templates_use_sovranos_branding(self):
         """Desktop launcher & Hub HTML templates must consistently use SovranOS Hub."""
-        templates_dir = os.path.join(_APP_DIR, "sovran_systemsos_web", "templates")
+        templates_dir = os.path.join(_APP_DIR, "sovranos_hub", "templates")
         for filename in ("index.html", "login.html", "onboarding.html"):
             with open(os.path.join(templates_dir, filename), encoding="utf-8") as fh:
                 content = fh.read()

@@ -17,7 +17,7 @@ Kept from the previous runner:
 
 The module is installed next to security_helpers.py (/etc/sovran/) and run as a
 script by the service; it is also importable as
-sovran_systemsos_web.ddns_update so the tests can exercise it.
+sovranos_hub.ddns_update so the tests can exercise it.
 """
 import ipaddress
 import json
