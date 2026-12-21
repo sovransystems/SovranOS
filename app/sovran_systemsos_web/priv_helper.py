@@ -1,0 +1,815 @@
+"""Audited Unix-socket privilege helper daemon and client for SovranOS Hub.
+
+Issue #441: De-privilege the SovranOS Hub FastAPI web process so it can run
+under an unprivileged ``sovran-hub`` user with strict systemd sandboxing,
+delegating only narrowly allowlisted root operations over a local Unix domain
+stream socket verified with Linux ``SO_PEERCRED``.
+
+Design invariants
+-----------------
+* **Standard library only** — no third-party dependencies so the privileged
+  daemon has a minimal, easily auditable attack surface.
+* **No shell execution** — ``subprocess.run(..., shell=False)`` exclusively
+  with fixed argv lists.
+* **Strict allowlists** — every systemd unit, secret path, domain key, log
+  key, and username is validated against a closed allowlist before touching
+  the OS.  Symlinks are resolved with ``os.path.realpath`` so path escapes
+  are rejected even if an allowlisted directory contains a rogue symlink.
+* **Kernel peer credentials** — every accepted connection is checked via
+  ``SO_PEERCRED`` against ``allowed_uids`` before reading any request bytes.
+* **Bounded framing** — length-prefixed JSON messages capped at
+  ``MAX_MESSAGE_BYTES`` with strict socket timeouts.
+"""
+
+from __future__ import annotations
+
+import grp
+import json
+import logging
+import os
+import pwd
+import re
+import select
+import signal
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+from pathlib import Path
+from typing import Any, Callable
+
+from .security_helpers import _validate_ddns_url, _validate_ssh_pubkey
+
+logger = logging.getLogger(__name__)
+
+# ── Constants & Allowlists ────────────────────────────────────────────────────
+
+DEFAULT_SOCKET_PATH = "/run/sovran-hub-helper/helper.sock"
+SOCKET_ENV_VAR = "SOVRAN_HUB_HELPER_SOCKET"
+
+MAX_MESSAGE_BYTES = 128 * 1024  # 128 KiB hard cap per RPC frame
+MAX_CUSTOM_NIX_BYTES = 64 * 1024
+DEFAULT_TIMEOUT = 30.0
+_HEADER_STRUCT = struct.Struct("!I")
+
+# Linux x86_64/aarch64 SO_PEERCRED = 17 (ucred: pid_t, uid_t, gid_t -> 3 x int32)
+_SO_PEERCRED = getattr(socket, "SO_PEERCRED", 17)
+_UCRED_STRUCT = struct.Struct("3i")
+
+ALLOWED_SYSTEMCTL_ACTIONS: frozenset[str] = frozenset({
+    "start",
+    "stop",
+    "restart",
+    "reload",
+    "reset-failed",
+})
+
+ALLOWED_SYSTEMD_UNITS: frozenset[str] = frozenset({
+    # Hub oneshot helpers
+    "sovran-hub-update.service",
+    "sovran-hub-rebuild.service",
+    "sovran-hub-backup.service",
+    "sovran-hub-reboot.service",
+    # Core infrastructure
+    "root-password-setup.service",
+    "caddy.service",
+    "caddy-generate-config.service",
+    "sovran-ddns-update.service",
+    "tor.service",
+    "sshd.service",
+    "gnome-remote-desktop.service",
+    # Bitcoin & Lightning stack
+    "bitcoind.service",
+    "electrs.service",
+    "lnd.service",
+    "rtl.service",
+    "btcpayserver.service",
+    "zeus-connect-setup.service",
+    "sparrow-autoconnect.service",
+    "albyhub.service",
+    "mempool.service",
+    # Communication, apps & Nostr
+    "matrix-synapse.service",
+    "livekit.service",
+    "vaultwarden.service",
+    "phpfpm-nextcloud.service",
+    "phpfpm-wordpress.service",
+    "nostr-rs-relay.service",
+})
+
+ALLOWED_DOMAIN_KEYS: frozenset[str] = frozenset({
+    "matrix",
+    "wordpress",
+    "nextcloud",
+    "btcpayserver",
+    "vaultwarden",
+    "nostr-rs-relay",
+    "element-calling",
+    "lightning",
+    "sslemail",
+})
+
+# Exact allowlist of credential/status files the Hub is permitted to read.
+# NEVER include /etc/shadow, SSH private keys, or wallet seed/DB files here.
+ALLOWED_SECRET_PATHS: frozenset[str] = frozenset({
+    "/var/lib/secrets/free-password",
+    "/var/lib/secrets/root-password",
+    "/var/lib/secrets/ssh-passphrase",
+    "/var/lib/secrets/internal-ip",
+    "/var/lib/secrets/external-ip",
+    "/var/lib/secrets/zeus-connect-url",
+    "/var/lib/secrets/matrix-homeserver-url",
+    "/var/lib/secrets/matrix-admin-username",
+    "/var/lib/secrets/matrix-admin-password",
+    "/var/lib/secrets/matrix-test-username",
+    "/var/lib/secrets/matrix-test-password",
+    "/var/lib/secrets/nextcloud-admin",
+    "/var/lib/secrets/wordpress-admin",
+    "/var/lib/secrets/vaultwarden/vaultwarden.env",
+    "/etc/nix-bitcoin-secrets/rtl-password",
+    "/var/lib/gnome-remote-desktop/rdp-username",
+    "/var/lib/gnome-remote-desktop/rdp-password",
+    "/var/lib/tor/onion/bitcoind/hostname",
+    "/var/lib/tor/onion/electrs/hostname",
+    "/var/lib/tor/onion/rtl/hostname",
+    "/var/lib/tor/onion/mempool-frontend/hostname",
+    "/var/lib/domains/btcpayserver",
+    "/var/lib/domains/lightning",
+    "/var/lib/domains/vaultwarden",
+    "/var/lib/domains/matrix",
+    "/var/lib/domains/nextcloud",
+    "/var/lib/domains/wordpress",
+    "/var/lib/domains/nostr-rs-relay",
+    "/var/lib/domains/element-calling",
+    "/var/lib/domains/sslemail",
+})
+
+ALLOWED_LOG_PATHS: dict[str, str] = {
+    "update": "/var/log/sovran-hub-update.log",
+    "rebuild": "/var/log/sovran-hub-rebuild.log",
+    "backup": "/var/log/sovran-hub-backup.log",
+}
+
+ALLOWED_PASSWORD_USERS: frozenset[str] = frozenset({"free"})
+
+ALLOWED_SUPPORT_SUBACTIONS: frozenset[str] = frozenset({
+    "enable",
+    "disable",
+    "lock_wallets",
+    "unlock_wallets",
+})
+
+_HOSTNAME_RE = re.compile(
+    r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$"
+)
+_EMAIL_RE = re.compile(r"^[^@\s\x00-\x1f]+@[^@\s\x00-\x1f]+\.[^@\s\x00-\x1f]+$")
+
+
+# ── Exceptions ────────────────────────────────────────────────────────────────
+
+class PrivHelperError(RuntimeError):
+    """Base error raised by the privilege helper client or dispatcher."""
+
+
+class PrivHelperValidationError(PrivHelperError):
+    """Raised when a request fails strict allowlist or input validation."""
+
+
+class PrivHelperPermissionError(PrivHelperError):
+    """Raised when a peer fails SO_PEERCRED authorization."""
+
+
+# ── Framing Helpers ───────────────────────────────────────────────────────────
+
+def _recv_exact(conn: socket.socket, n: int) -> bytes:
+    buf = bytearray()
+    while len(buf) < n:
+        chunk = conn.recv(n - len(buf))
+        if not chunk:
+            raise EOFError("Connection closed before full frame received")
+        buf.extend(chunk)
+    return bytes(buf)
+
+
+def send_frame(conn: socket.socket, payload: dict[str, Any]) -> None:
+    raw = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    if len(raw) > MAX_MESSAGE_BYTES:
+        raise PrivHelperValidationError(
+            f"Frame size {len(raw)} exceeds limit {MAX_MESSAGE_BYTES}"
+        )
+    conn.sendall(_HEADER_STRUCT.pack(len(raw)) + raw)
+
+
+def recv_frame(conn: socket.socket) -> dict[str, Any]:
+    header = _recv_exact(conn, _HEADER_STRUCT.size)
+    (length,) = _HEADER_STRUCT.unpack(header)
+    if length == 0 or length > MAX_MESSAGE_BYTES:
+        raise PrivHelperValidationError(
+            f"Invalid frame length {length} (max {MAX_MESSAGE_BYTES})"
+        )
+    raw = _recv_exact(conn, length)
+    try:
+        obj = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise PrivHelperValidationError(f"Malformed JSON payload: {exc}") from exc
+    if not isinstance(obj, dict):
+        raise PrivHelperValidationError("RPC payload must be a JSON object")
+    return obj
+
+
+def get_peer_credentials(conn: socket.socket) -> tuple[int, int, int]:
+    """Return ``(pid, uid, gid)`` of the connected Unix-socket peer via SO_PEERCRED."""
+    raw = conn.getsockopt(socket.SOL_SOCKET, _SO_PEERCRED, _UCRED_STRUCT.size)
+    pid, uid, gid = _UCRED_STRUCT.unpack(raw)
+    return pid, uid, gid
+
+
+# ── Path & Input Validation ──────────────────────────────────────────────────
+
+def _resolve_allowed_secret_path(
+    requested_path: str,
+    *,
+    allowed_paths: frozenset[str],
+    root_prefix: str = "",
+) -> str:
+    """Validate *requested_path* against *allowed_paths* and reject symlink escapes.
+
+    *root_prefix* is strictly for unit tests (to sandbox paths under ``tmp_path``);
+    in production it is always ``""``.
+    """
+    if not isinstance(requested_path, str) or not requested_path or "\x00" in requested_path:
+        raise PrivHelperValidationError("Invalid secret path")
+
+    normalized = os.path.normpath(requested_path)
+    if normalized != requested_path or not os.path.isabs(normalized):
+        raise PrivHelperValidationError("Secret path must be a normalized absolute path")
+
+    if normalized not in allowed_paths:
+        raise PrivHelperValidationError(f"Secret path not in allowlist: {requested_path}")
+
+    full_path = (
+        os.path.join(root_prefix, normalized.lstrip("/")) if root_prefix else normalized
+    )
+    expected_real_parent = os.path.realpath(os.path.dirname(full_path))
+    expected_real = os.path.join(expected_real_parent, os.path.basename(full_path))
+    actual_real = os.path.realpath(full_path)
+
+    # Reject symlinks that resolve outside the allowlisted target itself.
+    if os.path.islink(full_path) and actual_real != expected_real:
+        raise PrivHelperValidationError("Symlink escape rejected for secret path")
+
+    # Also ensure canonical path matches one of the allowed paths under root_prefix.
+    canonical_allowed = {
+        os.path.realpath(
+            os.path.join(root_prefix, p.lstrip("/")) if root_prefix else p
+        )
+        for p in allowed_paths
+    }
+    if actual_real not in canonical_allowed:
+        raise PrivHelperValidationError("Resolved secret path is outside allowlist")
+
+    return actual_real
+
+
+def _atomic_write_text(
+    target_path: str,
+    content: str,
+    *,
+    mode: int = 0o644,
+    owner_user: str | None = None,
+) -> None:
+    parent = os.path.dirname(target_path)
+    os.makedirs(parent, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(dir=parent, prefix=".sovran-helper-")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(content)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.chmod(tmp_path, mode)
+        if owner_user:
+            try:
+                pw = pwd.getpwnam(owner_user)
+                os.chown(tmp_path, pw.pw_uid, 0)
+            except (KeyError, PermissionError, OSError):
+                pass
+        os.replace(tmp_path, target_path)
+    except BaseException:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+
+
+def _validate_domain_value(domain_name: str, value: str) -> str:
+    if not isinstance(value, str) or "\x00" in value or "\n" in value or "\r" in value:
+        raise PrivHelperValidationError("Invalid characters in domain value")
+    cleaned = value.strip()
+    if not cleaned:
+        raise PrivHelperValidationError("Domain value must not be empty")
+    if len(cleaned) > 253:
+        raise PrivHelperValidationError("Domain value exceeds maximum length")
+    if domain_name == "sslemail":
+        if not _EMAIL_RE.fullmatch(cleaned):
+            raise PrivHelperValidationError("Invalid SSL email address")
+        return cleaned
+    lowered = cleaned.lower().rstrip(".")
+    if not _HOSTNAME_RE.fullmatch(lowered):
+        raise PrivHelperValidationError(f"Invalid hostname: {cleaned}")
+    return lowered
+
+
+# ── Dispatcher (Privileged Core) ──────────────────────────────────────────────
+
+class PrivHelperDispatcher:
+    """Executes strictly allowlisted privileged operations on behalf of the Hub."""
+
+    def __init__(
+        self,
+        *,
+        allowed_units: frozenset[str] = ALLOWED_SYSTEMD_UNITS,
+        allowed_secret_paths: frozenset[str] = ALLOWED_SECRET_PATHS,
+        allowed_log_paths: dict[str, str] | None = None,
+        custom_nix_path: str = "/etc/nixos/custom.nix",
+        domains_dir: str = "/var/lib/domains",
+        ddns_urls_path: str = "/var/lib/njalla/ddns_urls.json",
+        secret_root_prefix: str = "",
+        run_cmd: Callable[..., subprocess.CompletedProcess] = subprocess.run,
+        password_verifier: Callable[[str, str], bool] | None = None,
+        password_setter: Callable[[str, str], None] | None = None,
+        support_handler: Callable[[str, str | None], dict[str, Any]] | None = None,
+    ) -> None:
+        self.allowed_units = frozenset(allowed_units)
+        self.allowed_secret_paths = frozenset(allowed_secret_paths)
+        self.allowed_log_paths = dict(allowed_log_paths or ALLOWED_LOG_PATHS)
+        self.custom_nix_path = custom_nix_path
+        self.domains_dir = domains_dir
+        self.ddns_urls_path = ddns_urls_path
+        self.secret_root_prefix = secret_root_prefix
+        self._run_cmd = run_cmd
+        self._password_verifier = password_verifier
+        self._password_setter = password_setter
+        self._support_handler = support_handler
+
+        self._handlers: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
+            "ping": self._op_ping,
+            "systemctl_action": self._op_systemctl_action,
+            "read_secret": self._op_read_secret,
+            "write_custom_nix": self._op_write_custom_nix,
+            "write_domain_file": self._op_write_domain_file,
+            "write_ddns_urls": self._op_write_ddns_urls,
+            "verify_system_password": self._op_verify_system_password,
+            "set_system_password": self._op_set_system_password,
+            "truncate_log": self._op_truncate_log,
+            "support_session": self._op_support_session,
+        }
+
+    def dispatch(self, request: dict[str, Any]) -> dict[str, Any]:
+        op = request.get("op")
+        if not isinstance(op, str) or op not in self._handlers:
+            raise PrivHelperValidationError(f"Unknown or disallowed operation: {op!r}")
+        params = request.get("params")
+        if params is None:
+            params = {}
+        if not isinstance(params, dict):
+            raise PrivHelperValidationError("RPC params must be a JSON object")
+        return self._handlers[op](params)
+
+    # ── Operations ────────────────────────────────────────────────────────────
+
+    def _op_ping(self, _params: dict[str, Any]) -> dict[str, Any]:
+        return {"pong": True, "pid": os.getpid(), "uid": os.geteuid()}
+
+    def _op_systemctl_action(self, params: dict[str, Any]) -> dict[str, Any]:
+        action = params.get("action")
+        unit = params.get("unit")
+        no_block = bool(params.get("no_block", False))
+
+        if not isinstance(action, str) or action not in ALLOWED_SYSTEMCTL_ACTIONS:
+            raise PrivHelperValidationError(f"Disallowed systemctl action: {action!r}")
+        if not isinstance(unit, str) or unit not in self.allowed_units:
+            raise PrivHelperValidationError(f"Disallowed systemd unit: {unit!r}")
+
+        cmd = ["systemctl", "--system", action]
+        if no_block and action in {"start", "stop", "restart", "reload"}:
+            cmd.append("--no-block")
+        cmd.extend(["--", unit])
+
+        result = self._run_cmd(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            shell=False,
+        )
+        return {
+            "returncode": result.returncode,
+            "success": result.returncode == 0,
+            "stderr": (result.stderr or "").strip()[:500],
+        }
+
+    def _op_read_secret(self, params: dict[str, Any]) -> dict[str, Any]:
+        path = params.get("path")
+        resolved = _resolve_allowed_secret_path(
+            path,
+            allowed_paths=self.allowed_secret_paths,
+            root_prefix=self.secret_root_prefix,
+        )
+        if not os.path.isfile(resolved):
+            return {"exists": False, "content": ""}
+        with open(resolved, "r", encoding="utf-8", errors="replace") as fh:
+            data = fh.read(32 * 1024)
+        return {"exists": True, "content": data}
+
+    def _op_write_custom_nix(self, params: dict[str, Any]) -> dict[str, Any]:
+        content = params.get("content")
+        if not isinstance(content, str) or "\x00" in content:
+            raise PrivHelperValidationError("custom.nix content must be a valid string without NUL bytes")
+        encoded = content.encode("utf-8")
+        if len(encoded) > MAX_CUSTOM_NIX_BYTES:
+            raise PrivHelperValidationError(
+                f"custom.nix content exceeds {MAX_CUSTOM_NIX_BYTES} bytes"
+            )
+        _atomic_write_text(self.custom_nix_path, content, mode=0o644)
+        return {"written": True, "bytes": len(encoded)}
+
+    def _op_write_domain_file(self, params: dict[str, Any]) -> dict[str, Any]:
+        domain_name = params.get("domain_name")
+        value = params.get("value")
+        if not isinstance(domain_name, str) or domain_name not in ALLOWED_DOMAIN_KEYS:
+            raise PrivHelperValidationError(f"Disallowed domain key: {domain_name!r}")
+        validated = _validate_domain_value(domain_name, value)
+        target = os.path.join(self.domains_dir, domain_name)
+        _atomic_write_text(target, validated + "\n", mode=0o644, owner_user="caddy")
+        return {"written": True, "domain_name": domain_name, "value": validated}
+
+    def _op_write_ddns_urls(self, params: dict[str, Any]) -> dict[str, Any]:
+        urls = params.get("urls")
+        if not isinstance(urls, list) or len(urls) > 32:
+            raise PrivHelperValidationError("urls must be a list of at most 32 strings")
+        validated: list[str] = []
+        for raw in urls:
+            if not isinstance(raw, str):
+                raise PrivHelperValidationError("Each DDNS URL must be a string")
+            try:
+                normalised = _validate_ddns_url(raw)
+            except ValueError as exc:
+                raise PrivHelperValidationError(f"Invalid DDNS URL: {exc}") from exc
+            validated.append(normalised)
+        _atomic_write_text(
+            self.ddns_urls_path,
+            json.dumps(validated),
+            mode=0o600,
+        )
+        return {"written": True, "count": len(validated)}
+
+    def _op_verify_system_password(self, params: dict[str, Any]) -> dict[str, Any]:
+        username = params.get("username", "free")
+        password = params.get("password")
+        if not isinstance(username, str) or username not in ALLOWED_PASSWORD_USERS:
+            raise PrivHelperValidationError(f"Disallowed username: {username!r}")
+        if not isinstance(password, str) or not password or "\x00" in password:
+            return {"valid": False}
+        if self._password_verifier is not None:
+            valid = bool(self._password_verifier(username, password))
+        else:
+            from . import system_password as _syspw
+
+            valid = bool(_syspw.verify_password(password, user=username))
+        return {"valid": valid}
+
+    def _op_set_system_password(self, params: dict[str, Any]) -> dict[str, Any]:
+        username = params.get("username", "free")
+        new_password = params.get("new_password")
+        if not isinstance(username, str) or username not in ALLOWED_PASSWORD_USERS:
+            raise PrivHelperValidationError(f"Disallowed username: {username!r}")
+        if (
+            not isinstance(new_password, str)
+            or len(new_password) < 8
+            or len(new_password) > 256
+            or "\x00" in new_password
+            or "\n" in new_password
+            or "\r" in new_password
+        ):
+            raise PrivHelperValidationError("Invalid new password")
+        if self._password_setter is not None:
+            self._password_setter(username, new_password)
+        else:
+            from . import system_password as _syspw
+
+            _syspw.set_free_password(new_password)
+        return {"updated": True}
+
+    def _op_truncate_log(self, params: dict[str, Any]) -> dict[str, Any]:
+        log_key = params.get("log_key")
+        if not isinstance(log_key, str) or log_key not in self.allowed_log_paths:
+            raise PrivHelperValidationError(f"Disallowed log key: {log_key!r}")
+        target = self.allowed_log_paths[log_key]
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with open(target, "w", encoding="utf-8"):
+            pass
+        return {"truncated": True, "log_key": log_key}
+
+    def _op_support_session(self, params: dict[str, Any]) -> dict[str, Any]:
+        subaction = params.get("subaction")
+        if not isinstance(subaction, str) or subaction not in ALLOWED_SUPPORT_SUBACTIONS:
+            raise PrivHelperValidationError(f"Disallowed support subaction: {subaction!r}")
+
+        ssh_key: str | None = None
+        if subaction == "enable":
+            raw_key = params.get("ssh_public_key")
+            if not isinstance(raw_key, str):
+                raise PrivHelperValidationError("ssh_public_key is required for enable")
+            try:
+                ssh_key = _validate_ssh_pubkey(raw_key)
+            except ValueError as exc:
+                raise PrivHelperValidationError(f"Invalid SSH public key: {exc}") from exc
+
+        if self._support_handler is None:
+            raise PrivHelperError("Support session handler is not configured")
+        return self._support_handler(subaction, ssh_key)
+
+
+# ── Unix-Socket Server ────────────────────────────────────────────────────────
+
+def resolve_default_allowed_uids(extra_users: tuple[str, ...] = ("sovran-hub",)) -> frozenset[int]:
+    """Return UIDs permitted to talk to the helper (root + sovran-hub if present)."""
+    uids = {0}
+    for name in extra_users:
+        try:
+            uids.add(pwd.getpwnam(name).pw_uid)
+        except KeyError:
+            pass
+    return frozenset(uids)
+
+
+class PrivHelperServer:
+    """Threaded Unix-domain stream socket server enforcing SO_PEERCRED."""
+
+    def __init__(
+        self,
+        socket_path: str = DEFAULT_SOCKET_PATH,
+        *,
+        dispatcher: PrivHelperDispatcher | None = None,
+        allowed_uids: frozenset[int] | None = None,
+        socket_group: str | None = "sovran-hub",
+        socket_mode: int = 0o660,
+        client_timeout: float = DEFAULT_TIMEOUT,
+    ) -> None:
+        self.socket_path = socket_path
+        self.dispatcher = dispatcher or PrivHelperDispatcher()
+        self.allowed_uids = (
+            frozenset(allowed_uids)
+            if allowed_uids is not None
+            else resolve_default_allowed_uids()
+        )
+        self.socket_group = socket_group
+        self.socket_mode = socket_mode
+        self.client_timeout = client_timeout
+        self._sock: socket.socket | None = None
+        self._stop_event = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    def bind(self) -> None:
+        parent = os.path.dirname(self.socket_path)
+        if parent:
+            os.makedirs(parent, mode=0o750, exist_ok=True)
+        try:
+            os.unlink(self.socket_path)
+        except FileNotFoundError:
+            pass
+
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        old_umask = os.umask(0o177)
+        try:
+            sock.bind(self.socket_path)
+        finally:
+            os.umask(old_umask)
+
+        if self.socket_group:
+            try:
+                gid = grp.getgrnam(self.socket_group).gr_gid
+                os.chown(self.socket_path, -1, gid)
+                if parent:
+                    os.chown(parent, -1, gid)
+            except (KeyError, PermissionError, OSError):
+                pass
+        os.chmod(self.socket_path, self.socket_mode)
+        sock.listen(32)
+        sock.settimeout(0.05)
+        self._sock = sock
+
+    def _handle_client(self, conn: socket.socket) -> None:
+        with conn:
+            conn.settimeout(self.client_timeout)
+            try:
+                pid, uid, _gid = get_peer_credentials(conn)
+                if uid not in self.allowed_uids:
+                    logger.warning(
+                        "Rejected unauthorized helper connection from uid=%d pid=%d",
+                        uid,
+                        pid,
+                    )
+                    send_frame(
+                        conn,
+                        {
+                            "ok": False,
+                            "error_type": "permission",
+                            "error": f"UID {uid} is not authorized",
+                        },
+                    )
+                    return
+
+                request = recv_frame(conn)
+                result = self.dispatcher.dispatch(request)
+                send_frame(conn, {"ok": True, "result": result})
+            except PrivHelperValidationError as exc:
+                try:
+                    send_frame(
+                        conn,
+                        {"ok": False, "error_type": "validation", "error": str(exc)},
+                    )
+                except OSError:
+                    pass
+            except PrivHelperPermissionError as exc:
+                try:
+                    send_frame(
+                        conn,
+                        {"ok": False, "error_type": "permission", "error": str(exc)},
+                    )
+                except OSError:
+                    pass
+            except Exception as exc:
+                logger.exception("Unhandled error in priv_helper request")
+                try:
+                    send_frame(
+                        conn,
+                        {"ok": False, "error_type": "internal", "error": str(exc)},
+                    )
+                except OSError:
+                    pass
+
+    def serve_forever(self) -> None:
+        if self._sock is None:
+            self.bind()
+        assert self._sock is not None
+        while not self._stop_event.is_set():
+            sock = self._sock
+            if sock is None:
+                break
+            try:
+                readable, _, _ = select.select([sock], [], [], 0.05)
+                if not readable:
+                    continue
+                conn, _ = sock.accept()
+            except (socket.timeout, InterruptedError):
+                continue
+            except (OSError, ValueError):
+                break
+            t = threading.Thread(target=self._handle_client, args=(conn,), daemon=True)
+            t.start()
+
+    def start_background(self) -> None:
+        if self._sock is None:
+            self.bind()
+        self._thread = threading.Thread(target=self.serve_forever, daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop_event.set()
+        if self._sock is not None:
+            try:
+                self._sock.close()
+            except OSError:
+                pass
+            self._sock = None
+        if self._thread is not None:
+            self._thread.join(timeout=3.0)
+            self._thread = None
+        try:
+            os.unlink(self.socket_path)
+        except OSError:
+            pass
+
+
+# ── Client ────────────────────────────────────────────────────────────────────
+
+class PrivHelperClient:
+    """Synchronous client used by the unprivileged SovranOS Hub web process."""
+
+    def __init__(
+        self,
+        socket_path: str = DEFAULT_SOCKET_PATH,
+        *,
+        timeout: float = DEFAULT_TIMEOUT,
+    ) -> None:
+        self.socket_path = socket_path
+        self.timeout = timeout
+
+    def call(self, op: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.settimeout(self.timeout)
+            sock.connect(self.socket_path)
+            send_frame(sock, {"op": op, "params": params or {}})
+            reply = recv_frame(sock)
+
+        if not reply.get("ok"):
+            err_type = reply.get("error_type", "internal")
+            err_msg = str(reply.get("error", "Helper operation failed"))
+            if err_type == "validation":
+                raise PrivHelperValidationError(err_msg)
+            if err_type == "permission":
+                raise PrivHelperPermissionError(err_msg)
+            raise PrivHelperError(err_msg)
+
+        result = reply.get("result")
+        return result if isinstance(result, dict) else {}
+
+    def ping(self) -> dict[str, Any]:
+        return self.call("ping")
+
+    def systemctl_action(self, action: str, unit: str, *, no_block: bool = False) -> bool:
+        res = self.call(
+            "systemctl_action",
+            {"action": action, "unit": unit, "no_block": no_block},
+        )
+        return bool(res.get("success"))
+
+    def read_secret(self, path: str) -> str | None:
+        res = self.call("read_secret", {"path": path})
+        return str(res["content"]) if res.get("exists") else None
+
+    def write_custom_nix(self, content: str) -> None:
+        self.call("write_custom_nix", {"content": content})
+
+    def write_domain_file(self, domain_name: str, value: str) -> str:
+        res = self.call("write_domain_file", {"domain_name": domain_name, "value": value})
+        return str(res["value"])
+
+    def write_ddns_urls(self, urls: list[str]) -> int:
+        res = self.call("write_ddns_urls", {"urls": urls})
+        return int(res.get("count", 0))
+
+    def verify_system_password(self, password: str, *, username: str = "free") -> bool:
+        res = self.call(
+            "verify_system_password",
+            {"username": username, "password": password},
+        )
+        return bool(res.get("valid"))
+
+    def set_system_password(self, new_password: str, *, username: str = "free") -> None:
+        self.call(
+            "set_system_password",
+            {"username": username, "new_password": new_password},
+        )
+
+    def truncate_log(self, log_key: str) -> None:
+        self.call("truncate_log", {"log_key": log_key})
+
+    def support_session(self, subaction: str, *, ssh_public_key: str | None = None) -> dict[str, Any]:
+        params: dict[str, Any] = {"subaction": subaction}
+        if ssh_public_key is not None:
+            params["ssh_public_key"] = ssh_public_key
+        return self.call("support_session", params)
+
+
+def get_client() -> PrivHelperClient | None:
+    """Return a configured client when ``SOVRAN_HUB_HELPER_SOCKET`` is active."""
+    sock_path = os.environ.get(SOCKET_ENV_VAR, "").strip()
+    if not sock_path:
+        return None
+    if not os.path.exists(sock_path):
+        return None
+    return PrivHelperClient(sock_path)
+
+
+# ── CLI Entrypoint (for systemd service in PR 3) ─────────────────────────────
+
+def main(argv: list[str] | None = None) -> int:
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s [sovran-hub-helper] %(levelname)s %(message)s",
+    )
+    sock_path = os.environ.get(SOCKET_ENV_VAR, DEFAULT_SOCKET_PATH)
+    server = PrivHelperServer(socket_path=sock_path)
+
+    def _handle_sig(_signum: int, _frame: Any) -> None:
+        server.stop()
+
+    signal.signal(signal.SIGTERM, _handle_sig)
+    signal.signal(signal.SIGINT, _handle_sig)
+
+    server.bind()
+    logger.info("Listening on %s (allowed_uids=%s)", sock_path, sorted(server.allowed_uids))
+    try:
+        server.serve_forever()
+    finally:
+        server.stop()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
