@@ -16,6 +16,11 @@ LOGO = "/etc/sovran/logo.png"
 LOG = "/tmp/sovran-install.log"
 FLAKE = "/etc/sovran/flake"
 
+BYTES_256GB = 256 * 1024 ** 3
+BYTES_2TB = 2 * 10 ** 12
+DEFAULT_PRUNE_MIB = 10000
+MIN_PRUNE_MIB = 550
+
 DEPLOYED_FLAKE = """\
 {
     description = "SovranOS for the Sovran Pro from Sovran Systems";
@@ -184,6 +189,137 @@ def nix_string(value):
     escaped = escaped.replace("${", "\\${")
     return f'"{escaped}"'
 
+def can_select_role(role, disk_sizes, virtualization=None):
+    """Return True if *role* is eligible on the detected internal disks.
+
+    Sovereignty policy:
+      - Bare-metal Bitcoin Nodes ALWAYS run full archival nodes (either two
+        drives or a single >=2 TB drive). Pruned nodes (<2 TB) are restricted
+        to virtual machines for testing so bare-metal users never unknowingly
+        lose Electrs, Mempool, and historical wallet rescans.
+    """
+    if role == "Desktop Only":
+        return True
+    if role == "Server+Desktop":
+        return len(disk_sizes) >= 2
+    if role == "Node (Bitcoin-only)":
+        if len(disk_sizes) >= 2:
+            return True
+        if any(size >= BYTES_2TB for size in disk_sizes):
+            return True
+        if virtualization and any(size >= BYTES_256GB for size in disk_sizes):
+            return True
+        return False
+    return False
+
+def plan_bitcoin_storage(role, os_size, data_disk=None, data_size=0, virtualization=None):
+    """Determine single-drive / pruning configuration for the chosen role and disks.
+
+    Returns a dict with keys:
+      - ``allowed`` (bool): whether this combination satisfies SovranOS policy
+      - ``single_drive`` (bool): store bitcoind/electrs on the OS drive (/var/lib/...)
+      - ``prune_mib`` (int | None): bitcoind prune target in MiB (None = full node)
+      - ``summary`` (str): human-readable summary for the confirmation screens
+      - ``error`` (str): rejection reason when ``allowed`` is False
+    """
+    if role == "Desktop Only":
+        return {"allowed": True, "single_drive": False, "prune_mib": None, "summary": "", "error": ""}
+
+    if data_disk:
+        return {
+            "allowed": True,
+            "single_drive": False,
+            "prune_mib": None,
+            "summary": f"Second drive (/dev/{data_disk}, {human_size(data_size)}) — full archival node",
+            "error": "",
+        }
+
+    if role == "Node (Bitcoin-only)":
+        if os_size >= BYTES_2TB:
+            return {
+                "allowed": True,
+                "single_drive": True,
+                "prune_mib": None,
+                "summary": "OS drive (/var/lib/bitcoind) — full archival node",
+                "error": "",
+            }
+        if virtualization:
+            return {
+                "allowed": True,
+                "single_drive": True,
+                "prune_mib": DEFAULT_PRUNE_MIB,
+                "summary": (
+                    f"OS drive (/var/lib/bitcoind) — VM testing only: pruned "
+                    f"({DEFAULT_PRUNE_MIB // 1000} GB; Electrs & Mempool disabled)"
+                ),
+                "error": "",
+            }
+        return {
+            "allowed": False,
+            "single_drive": False,
+            "prune_mib": None,
+            "summary": "",
+            "error": (
+                "A bare-metal single-drive Bitcoin Node requires an OS drive of at least 2 TB "
+                "so Electrs, Mempool, and private wallet rescans stay available. "
+                "SovranOS only allows pruned nodes (< 2 TB) inside a VM for testing."
+            ),
+        }
+
+    return {"allowed": True, "single_drive": False, "prune_mib": None, "summary": "", "error": ""}
+
+def render_role_state(
+    role,
+    boot_disk,
+    boot_mode="uefi",
+    virtualization=None,
+    single_drive_bitcoin=False,
+    bitcoin_prune_mib=None,
+):
+    """Render /mnt/etc/nixos/role-state.nix for the selected role and storage layout."""
+    is_server = str(role == "Server+Desktop").lower()
+    is_desktop = str(role == "Desktop Only").lower()
+    is_node = str(role == "Node (Bitcoin-only)").lower()
+
+    bitcoin_overrides = ""
+    if single_drive_bitcoin or bitcoin_prune_mib is not None:
+        lines = []
+        if single_drive_bitcoin:
+            lines.append("  sovran_systemsOS.bitcoin.singleDrive = lib.mkDefault true;")
+        if bitcoin_prune_mib is not None:
+            lines.append(f"  sovran_systemsOS.bitcoin.pruneMiB = lib.mkDefault {int(bitcoin_prune_mib)};")
+        bitcoin_overrides = "\n" + "\n".join(lines)
+
+    boot_overrides = ""
+    if boot_mode == "bios":
+        grub_device = nix_string(f"/dev/{boot_disk}")
+        boot_overrides = f"""
+
+  # The installer ISO was booted in Legacy BIOS mode, so install GRUB to the
+  # target disk instead of using the default UEFI systemd-boot configuration.
+  boot.loader.systemd-boot.enable = lib.mkForce false;
+  boot.loader.efi.canTouchEfiVariables = lib.mkForce false;
+  boot.loader.grub.enable = lib.mkForce true;
+  boot.loader.grub.device = lib.mkForce {grub_device};
+  fileSystems."/boot/efi".enable = lib.mkForce false;
+"""
+    elif virtualization:
+        boot_overrides = """
+
+  # VM UEFI firmware can reject or forget NVRAM boot-entry writes. Keep the
+  # normal UEFI systemd-boot layout, but use the fallback removable path instead
+  # of depending on EFI variable updates.
+  boot.loader.efi.canTouchEfiVariables = lib.mkForce false;
+"""
+    return f"""# THIS FILE IS AUTO-GENERATED BY THE INSTALLER. DO NOT EDIT.
+{{ config, lib, ... }}:
+{{
+  sovran_systemsOS.roles.server_plus_desktop = lib.mkDefault {is_server};
+  sovran_systemsOS.roles.desktop = lib.mkDefault {is_desktop};
+  sovran_systemsOS.roles.node = lib.mkDefault {is_node};{bitcoin_overrides}{boot_overrides}
+}}
+"""
+
 def symbolic_icon(name):
     """Create a crisp symbolic icon suitable for use as an ActionRow prefix."""
     icon = Gtk.Image.new_from_icon_name(name)
@@ -219,6 +355,9 @@ class InstallerWindow(Adw.ApplicationWindow):
         self.data_disk = None
         self.data_size = None
         self.data_drive_has_timechain = False
+        self.single_drive_bitcoin = False
+        self.bitcoin_prune_mib = None
+        self.bitcoin_storage_summary = ""
         self.free_password = None
         self.virtualization = detect_virtualization()
         self.boot_mode = detect_boot_mode()
@@ -456,8 +595,8 @@ class InstallerWindow(Adw.ApplicationWindow):
                 f"Boot mode: <span weight='bold'>{boot_mode_label(self.boot_mode)}</span>. "
                 "For the smoothest VM test, use 8+ GB RAM, NAT/bridged networking, "
                 "and a thin-provisioned virtual OS disk of at least 256 GB. "
-                "For Node or Server + Desktop, attach a second 2 TB virtual data disk; "
-                "otherwise choose Desktop Only."
+                "Node Only works on a single disk (≥2 TB full node, or ≥256 GB pruned node); "
+                "Server + Desktop requires a second 2 TB virtual data disk."
             )
             vm_box.append(vm_lbl)
 
@@ -482,26 +621,23 @@ class InstallerWindow(Adw.ApplicationWindow):
              "A beautiful, easy-to-use desktop without the background server applications. Includes the Mullvad VPN app.",
              "Desktop Only"),
             ("Node Only",
-             "Full Bitcoin node with Lightning and non-KYC buying and selling. No desktop.",
+             "Full archival Bitcoin node with Electrs, Mempool, Lightning, and non-KYC buying and selling. Works on a single ≥2 TB drive or with a dedicated second ≥2 TB data drive"
+             + (" (in a VM, a ≥256 GB disk can also run a testing-only pruned node)." if self.virtualization else "."),
              "Node (Bitcoin-only)"),
         ]
 
-        # Detect internal (non-USB) drives to gate role availability
+        # Detect internal (non-USB) drives and their sizes to gate role availability
         try:
             raw = run(["lsblk", "-b", "-dno", "NAME,SIZE,TYPE,RO,TRAN", "-e", "7,11"])
-            internal_disks = []
+            internal_disk_sizes = []
             for line in raw.splitlines():
                 parts = line.split()
                 if len(parts) >= 4 and parts[2] == "disk" and parts[3] == "0":
                     tran = parts[4] if len(parts) >= 5 else ""
                     if tran != "usb":
-                        internal_disks.append(parts[0])
+                        internal_disk_sizes.append(int(parts[1]))
         except Exception:
-            internal_disks = []
-
-        has_second_drive = len(internal_disks) >= 2
-
-        NEEDS_DATA_DRIVE = {"Server+Desktop", "Node (Bitcoin-only)"}
+            internal_disk_sizes = []
 
         self._role_radios = []
         radio_group = None
@@ -513,11 +649,18 @@ class InstallerWindow(Adw.ApplicationWindow):
             card = Adw.ActionRow()
             card.set_title(label)
 
-            available = has_second_drive or key not in NEEDS_DATA_DRIVE
+            available = can_select_role(key, internal_disk_sizes, virtualization=self.virtualization)
             if not available:
-                drive_hint = "⚠ Requires a second internal drive (not detected)"
-                if self.virtualization:
-                    drive_hint += " — in a VM, attach a second virtual disk or choose Desktop Only"
+                if key == "Node (Bitcoin-only)":
+                    drive_hint = (
+                        "⚠ Requires a ≥2 TB drive (single-drive full node) or a second ≥2 TB data drive. "
+                        "SovranOS does not install pruned nodes on bare metal so Electrs, Mempool, "
+                        "and private wallet rescans always work."
+                    )
+                else:
+                    drive_hint = "⚠ Requires a second internal drive (not detected)"
+                    if self.virtualization:
+                        drive_hint += " — in a VM, attach a second virtual disk or choose Desktop Only"
                 card.set_subtitle(desc + f"\n{drive_hint}")
                 card.set_sensitive(False)
             else:
@@ -584,11 +727,9 @@ class InstallerWindow(Adw.ApplicationWindow):
     def push_disk_select(self, disks):
         """Interactive disk-selection page: pick OS drive and (optionally) data drive."""
 
-        BYTES_256GB = 256 * 1024 ** 3
-        BYTES_2TB   = 2 * 10 ** 12
-
         # Sort ascending by size so the default selection (index 0) is the smallest
         disks = sorted(disks, key=lambda x: x[1])
+        is_node_role = self.role == "Node (Bitcoin-only)"
 
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
 
@@ -602,6 +743,16 @@ class InstallerWindow(Adw.ApplicationWindow):
         os_group = Adw.PreferencesGroup()
         os_group.set_title("OS Drive  (NixOS Boot + Root)")
         os_description = "Choose the drive for the NixOS installation.  Minimum 256 GB required."
+        if is_node_role:
+            if self.virtualization:
+                os_description += (
+                    "  For single-drive Bitcoin Node mode, a ≥2 TB OS drive runs a full archival node, "
+                    "and a ≥256 GB virtual disk can run a testing-only pruned node (10 GB; Electrs & Mempool disabled)."
+                )
+            else:
+                os_description += (
+                    "  For single-drive Bitcoin Node mode, a ≥2 TB OS drive is required for a full archival node."
+                )
         if self.virtualization:
             os_description += " In a VM, a thin-provisioned virtual disk is OK."
         os_group.set_description(os_description)
@@ -616,7 +767,17 @@ class InstallerWindow(Adw.ApplicationWindow):
             row = Adw.ActionRow()
             row.set_title(f"/dev/{name}")
             type_label = tran.upper() if tran else "Disk"
-            meets = "✓ Meets 256 GB minimum" if size >= BYTES_256GB else "✗ Below 256 GB minimum"
+            if size >= BYTES_2TB and is_node_role:
+                meets = "✓ Meets 2 TB full single-drive Node requirement"
+            elif size >= BYTES_256GB:
+                if is_node_role and self.virtualization:
+                    meets = "✓ Meets 256 GB minimum (VM testing-only pruned Node, or OS drive with 2nd data disk)"
+                elif is_node_role:
+                    meets = "✓ Meets 256 GB OS minimum (requires a ≥2 TB second drive for full Node)"
+                else:
+                    meets = "✓ Meets 256 GB minimum"
+            else:
+                meets = "✗ Below 256 GB minimum"
             if self.virtualization and size < BYTES_256GB:
                 meets += " (expand the virtual disk)"
             row.set_subtitle(f"{human_size(size)}  ·  {type_label}  —  {meets}")
@@ -642,14 +803,26 @@ class InstallerWindow(Adw.ApplicationWindow):
 
         if self.role != "Desktop Only":
             data_group = Adw.PreferencesGroup()
-            data_group.set_title("Bitcoin Timechain & Backups Drive")
-            data_description = (
-                "💡 Tip: Always assign your LARGEST drive here.  "
-                "The full Bitcoin timechain is over 700 GB and grows continuously — "
-                "a 2 TB or larger drive is required."
-            )
-            if self.virtualization:
-                data_description += " In a VM, attach a second 2 TB thin-provisioned virtual disk for Node or Server + Desktop."
+            if is_node_role:
+                data_group.set_title("Bitcoin Timechain Storage  (Optional Second Drive)")
+                data_description = (
+                    "Choose a dedicated ≥2 TB drive for the classic two-drive layout, "
+                    "or store Bitcoin on a ≥2 TB OS drive for a full single-drive install."
+                )
+                if self.virtualization:
+                    data_description += (
+                        " In a VM, you can also test on a ≥256 GB single disk in pruned mode "
+                        "(testing only — Electrs & Mempool disabled), or attach a second 2 TB virtual disk."
+                    )
+            else:
+                data_group.set_title("Bitcoin Timechain & Backups Drive")
+                data_description = (
+                    "💡 Tip: Always assign your LARGEST drive here.  "
+                    "The full Bitcoin timechain is over 700 GB and grows continuously — "
+                    "a 2 TB or larger drive is required."
+                )
+                if self.virtualization:
+                    data_description += " In a VM, attach a second 2 TB thin-provisioned virtual disk for Server + Desktop."
             data_group.set_description(data_description)
             data_group.set_margin_top(20)
             data_group.set_margin_start(40)
@@ -657,10 +830,21 @@ class InstallerWindow(Adw.ApplicationWindow):
 
             data_radio_group = None
 
-            # "None" option
+            # Default/single-drive option
             none_row = Adw.ActionRow()
-            none_row.set_title("None  (skip data drive)")
-            none_row.set_subtitle("Bitcoin node functionality will be unavailable")
+            if is_node_role:
+                none_row.set_title("Use OS drive  (single-drive Bitcoin Node)")
+                if self.virtualization:
+                    none_row.set_subtitle(
+                        "Full archival node on a ≥2 TB OS drive, or VM testing-only pruned node (10 GB) on a ≥256 GB disk"
+                    )
+                else:
+                    none_row.set_subtitle(
+                        "Full archival node on a ≥2 TB OS drive (/var/lib/bitcoind + /var/lib/electrs)"
+                    )
+            else:
+                none_row.set_title("None  (skip data drive)")
+                none_row.set_subtitle("Bitcoin node functionality will be unavailable")
             none_radio = Gtk.CheckButton()
             none_radio.set_name("")
             data_radio_group = none_radio
@@ -669,6 +853,15 @@ class InstallerWindow(Adw.ApplicationWindow):
             none_row.set_activatable_widget(none_radio)
             self._data_disk_radios.append(none_radio)
             data_group.add(none_row)
+
+            # For two-drive setups (at least two disks with a non-OS >=2 TB disk),
+            # still keep the second drive easy to select as an optional choice.
+            default_os_name = disks[0][0]
+            preferred_second_disk = None
+            if len(disks) >= 2:
+                candidates = [name for name, size, _ in disks if name != default_os_name and size >= BYTES_2TB]
+                if candidates:
+                    preferred_second_disk = candidates[-1]
 
             for name, size, tran in disks:
                 row = Adw.ActionRow()
@@ -683,6 +876,8 @@ class InstallerWindow(Adw.ApplicationWindow):
                 radio = Gtk.CheckButton()
                 radio.set_name(name)
                 radio.set_group(data_radio_group)
+                if name == preferred_second_disk:
+                    radio.set_active(True)
 
                 row.add_suffix(radio)
                 row.set_activatable_widget(radio)
@@ -704,9 +899,6 @@ class InstallerWindow(Adw.ApplicationWindow):
 
     def _on_disk_select_next(self, disks):
         """Validate the user's disk selections and advance to the ERASE confirmation."""
-        BYTES_256GB = 256 * 1024 ** 3
-        BYTES_2TB   = 2 * 10 ** 12
-
         size_map = {name: size for name, size, _ in disks}
 
         # Read OS disk selection
@@ -716,7 +908,7 @@ class InstallerWindow(Adw.ApplicationWindow):
                 os_name = radio.get_name()
                 break
 
-        # Read data disk selection (empty string = None chosen)
+        # Read data disk selection (empty string = single-drive / None chosen)
         data_name = None
         if self._data_disk_radios:
             for radio in self._data_disk_radios:
@@ -752,16 +944,21 @@ class InstallerWindow(Adw.ApplicationWindow):
             dlg = Adw.MessageDialog()
             dlg.set_transient_for(self)
             dlg.set_heading("Bitcoin Drive Too Small")
+            fallback = (
+                "\"Use OS drive (single-drive Bitcoin Node)\""
+                if self.role == "Node (Bitcoin-only)"
+                else "\"None\""
+            )
             body = (
                 f"The selected Bitcoin Timechain & Backups drive "
                 f"(/dev/{data_name}, {human_size(data_size)}) "
                 f"does not meet the 2 TB minimum.  "
-                f"Please choose a larger drive or select \"None\"."
+                f"Please choose a larger drive or select {fallback}."
             )
             if self.virtualization:
                 body += (
-                    "\n\nVM tip: attach a second 2 TB thin-provisioned virtual disk "
-                    "for Node or Server + Desktop test installs."
+                    "\n\nVM tip: attach a second 2 TB thin-provisioned virtual disk, "
+                    "or use single-drive mode on your OS disk for Node Only."
                 )
             dlg.set_body(body)
             dlg.add_response("ok", "OK")
@@ -773,21 +970,80 @@ class InstallerWindow(Adw.ApplicationWindow):
             dlg = Adw.MessageDialog()
             dlg.set_transient_for(self)
             dlg.set_heading("Same Drive Selected Twice")
+            hint = (
+                "To run a single-drive Bitcoin Node on that drive, select "
+                "\"Use OS drive (single-drive Bitcoin Node)\" instead."
+                if self.role == "Node (Bitcoin-only)"
+                else "Please choose different drives."
+            )
             dlg.set_body(
-                "You cannot use the same drive for both the OS and "
-                "Bitcoin Timechain & Backups.  Please choose different drives."
+                "You cannot assign the same drive as both the OS drive and a separate "
+                f"Bitcoin data drive.  {hint}"
             )
             dlg.add_response("ok", "OK")
             dlg.present()
             return
 
-        # Commit selections
-        self.boot_disk  = os_name
-        self.boot_size  = os_size
-        self.data_disk  = data_name
-        self.data_size  = data_size if data_name else None
+        # Compute single-drive / pruning plan under SovranOS sovereignty policy
+        plan = plan_bitcoin_storage(
+            self.role,
+            os_size,
+            data_name,
+            data_size,
+            virtualization=self.virtualization,
+        )
+        if not plan["allowed"]:
+            dlg = Adw.MessageDialog()
+            dlg.set_transient_for(self)
+            dlg.set_heading("OS Drive Too Small for Full Bitcoin Node")
+            dlg.set_body(
+                plan["error"]
+                + f"\n\nSelected OS drive: /dev/{os_name} ({human_size(os_size)}). "
+                "Please choose a ≥2 TB OS drive or attach a dedicated ≥2 TB second drive."
+            )
+            dlg.add_response("ok", "OK")
+            dlg.present()
+            return
 
-        self.push_disk_confirm()
+        def commit_and_continue():
+            self.boot_disk = os_name
+            self.boot_size = os_size
+            self.data_disk = data_name
+            self.data_size = data_size if data_name else None
+            self.single_drive_bitcoin = plan["single_drive"]
+            self.bitcoin_prune_mib = plan["prune_mib"]
+            self.bitcoin_storage_summary = plan["summary"]
+            self.push_disk_confirm()
+
+        if plan["prune_mib"] is not None:
+            dlg = Adw.MessageDialog()
+            dlg.set_transient_for(self)
+            dlg.set_heading("Pruned Node — VM Testing Only")
+            dlg.set_body(
+                f"Your virtual OS drive (/dev/{os_name}, {human_size(os_size)}) is under 2 TB, "
+                f"so Bitcoin Core will run pruned to {plan['prune_mib'] // 1000} GB for VM testing.\n\n"
+                "Reduced sovereignty consequences:\n"
+                "• Electrs and Sparrow Auto-Link are disabled (cannot look up historical wallet addresses privately)\n"
+                "• Mempool Explorer is disabled\n"
+                "• Historical wallet / LND rescans older than the prune window will fail\n"
+                "• Node cannot serve historical blocks to the Bitcoin network\n\n"
+                "Do not use a pruned node for real funds — use a ≥2 TB drive for a full archival node."
+            )
+            dlg.add_response("cancel", "Cancel")
+            dlg.add_response("continue", "Continue (VM Testing Only)")
+            dlg.set_response_appearance("continue", Adw.ResponseAppearance.DESTRUCTIVE)
+            dlg.set_default_response("cancel")
+            dlg.set_close_response("cancel")
+
+            def _on_prune_response(_dlg, response):
+                if response == "continue":
+                    commit_and_continue()
+
+            dlg.connect("response", _on_prune_response)
+            dlg.present()
+            return
+
+        commit_and_continue()
 
     # ── Step 2c: Disk Confirm (ERASE confirmation) ────────────────────────
 
@@ -828,6 +1084,20 @@ class InstallerWindow(Adw.ApplicationWindow):
                 note_row.set_subtitle("Data will be preserved and mounted as-is.")
                 note_row.add_prefix(symbolic_icon("emblem-ok-symbolic"))
                 disk_group.add(note_row)
+        elif self.single_drive_bitcoin:
+            btc_row = Adw.ActionRow()
+            btc_row.set_title("Bitcoin Storage Mode")
+            btc_row.set_subtitle(self.bitcoin_storage_summary)
+            btc_row.add_prefix(symbolic_icon("drive-harddisk-symbolic"))
+            disk_group.add(btc_row)
+            if self.bitcoin_prune_mib is not None:
+                warn_row = Adw.ActionRow()
+                warn_row.set_title("VM testing only — reduced sovereignty")
+                warn_row.set_subtitle(
+                    "Electrs, Mempool, Sparrow Auto-Link, and historical wallet rescans are disabled in pruned mode."
+                )
+                warn_row.add_prefix(symbolic_icon("dialog-warning-symbolic"))
+                disk_group.add(warn_row)
 
         outer.append(disk_group)
 
@@ -1071,38 +1341,14 @@ class InstallerWindow(Adw.ApplicationWindow):
         GLib.idle_add(self.push_ready)
 
     def write_role_state(self):
-        is_server = str(self.role == "Server+Desktop").lower()
-        is_desktop = str(self.role == "Desktop Only").lower()
-        is_node = str(self.role == "Node (Bitcoin-only)").lower()
-        boot_overrides = ""
-        if self.boot_mode == "bios":
-            grub_device = nix_string(f"/dev/{self.boot_disk}")
-            boot_overrides = f"""
-
-  # The installer ISO was booted in Legacy BIOS mode, so install GRUB to the
-  # target disk instead of using the default UEFI systemd-boot configuration.
-  boot.loader.systemd-boot.enable = lib.mkForce false;
-  boot.loader.efi.canTouchEfiVariables = lib.mkForce false;
-  boot.loader.grub.enable = lib.mkForce true;
-  boot.loader.grub.device = lib.mkForce {grub_device};
-  fileSystems."/boot/efi".enable = lib.mkForce false;
-"""
-        elif self.virtualization:
-            boot_overrides = """
-
-  # VM UEFI firmware can reject or forget NVRAM boot-entry writes. Keep the
-  # normal UEFI systemd-boot layout, but use the fallback removable path instead
-  # of depending on EFI variable updates.
-  boot.loader.efi.canTouchEfiVariables = lib.mkForce false;
-"""
-        content = f"""# THIS FILE IS AUTO-GENERATED BY THE INSTALLER. DO NOT EDIT.
-{{ config, lib, ... }}:
-{{
-  sovran_systemsOS.roles.server_plus_desktop = lib.mkDefault {is_server};
-  sovran_systemsOS.roles.desktop = lib.mkDefault {is_desktop};
-  sovran_systemsOS.roles.node = lib.mkDefault {is_node};{boot_overrides}
-}}
-"""
+        content = render_role_state(
+            role=self.role,
+            boot_disk=self.boot_disk,
+            boot_mode=self.boot_mode,
+            virtualization=self.virtualization,
+            single_drive_bitcoin=self.single_drive_bitcoin,
+            bitcoin_prune_mib=self.bitcoin_prune_mib,
+        )
         proc = subprocess.run(
             ["sudo", "tee", "/mnt/etc/nixos/role-state.nix"],
             input=content, text=True, capture_output=True
@@ -1147,6 +1393,11 @@ class InstallerWindow(Adw.ApplicationWindow):
             data_row.set_title("Data Disk")
             data_row.set_subtitle(f"/dev/{self.data_disk}  —  {human_size(self.data_size)}")
             details.add(data_row)
+        elif self.single_drive_bitcoin:
+            btc_row = Adw.ActionRow()
+            btc_row.set_title("Bitcoin Storage")
+            btc_row.set_subtitle(self.bitcoin_storage_summary)
+            details.add(btc_row)
 
         status_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
         status_box.append(status)

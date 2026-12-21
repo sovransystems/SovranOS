@@ -62,5 +62,14 @@
       sovran_systemsOS.web.btcpayserver = lib.mkDefault false;
     })
 
+    # ── Pruned Bitcoin Node compatibility ─────────────────────
+    # Electrs (and therefore Mempool, which queries Electrs) requires an
+    # unpruned node. When pruning is enabled (e.g. single-drive VM testing on
+    # a >=256 GB disk), force Mempool off so Caddy, the firewall, and SovranOS
+    # Hub all stay consistent without manual overrides.
+    (lib.mkIf (config.sovran_systemsOS.bitcoin.pruneMiB != null) {
+      sovran_systemsOS.features.mempool = lib.mkForce false;
+    })
+
   ];
 }

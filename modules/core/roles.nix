@@ -71,6 +71,31 @@
       sshd = lib.mkEnableOption "SSH remote access";
     };
 
+    # ── Bitcoin storage & pruning ─────────────────────────────
+    bitcoin = {
+      singleDrive = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = ''
+          Store Bitcoin Core (/var/lib/bitcoind) and Electrs (/var/lib/electrs)
+          data on the OS drive instead of requiring a dedicated second internal
+          data drive (Second_Drive).
+        '';
+      };
+
+      pruneMiB = lib.mkOption {
+        type = lib.types.nullOr lib.types.ints.positive;
+        default = null;
+        example = 10000;
+        description = ''
+          Optional Bitcoin Core block-pruning target in MiB (minimum 550 MiB).
+          When set (for example on a single >=256 GB VM test drive), bitcoind
+          runs with prune=<MiB> and txindex=0. Electrs and Mempool require an
+          unpruned node and are automatically disabled when pruneMiB is set.
+        '';
+      };
+    };
+
     # ── Hub ───────────────────────────────────────────────────
     hub = {
       lanOnly = lib.mkOption {

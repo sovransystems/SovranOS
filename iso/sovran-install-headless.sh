@@ -6,17 +6,24 @@ usage() {
 Usage: sovran-install-headless.sh [OPTIONS]
 
 Options:
-  --disk /dev/sda              Target OS disk (required)
-  --data-disk /dev/sdb         Data disk for Bitcoin (optional)
+  --disk /dev/sda              Target OS disk (required, >= 256 GB)
+  --data-disk /dev/sdb         Dedicated >= 2 TB data disk for Bitcoin (optional)
   --role server|desktop|node   Installation role (default: server)
+  --prune                      Testing only: run Bitcoin Core pruned (10000 MiB; disables Electrs/Mempool & rescans)
+  --prune-mib MIB              Testing only: custom prune target in MiB (>= 550; disables Electrs/Mempool & rescans)
   --deploy-key "ssh-ed25519 AAAA..."  SSH pubkey for remote access (server/node only)
   --headscale-server URL       Headscale login server for post-install Tailnet
   --headscale-key KEY          Headscale pre-auth key for the installed OS
 
-VM notes:
-  Desktop test installs still need a 256 GB OS disk (thin-provisioned is OK).
-  Node/server installs need a separate 2 TB data disk. UEFI is preferred; UEFI
-  VMs avoid NVRAM boot-entry writes, and legacy BIOS VMs use GRUB.
+VM & single-drive notes:
+  Desktop test installs need a >= 256 GB OS disk (thin-provisioned is OK).
+  Bitcoin Node (--role node) supports single-drive installs without --data-disk:
+    - OS disk >= 2 TB: full archival node (/var/lib/bitcoind + /var/lib/electrs) — full sovereignty
+    - OS disk >= 256 GB with --prune (or --prune-mib N): testing-only pruned node (reduced sovereignty:
+      Electrs, Mempool, and historical wallet/LND rescans are disabled; intended for VM testing)
+    - Or pass --data-disk /dev/sdb (>= 2 TB) for the classic two-drive layout.
+  Server+Desktop (--role server) uses a separate 2 TB data disk. UEFI is preferred;
+  UEFI VMs avoid NVRAM boot-entry writes, and legacy BIOS VMs use GRUB.
 USAGE
 }
 
@@ -26,6 +33,8 @@ set -euo pipefail
 DISK=""
 DATA_DISK=""
 ROLE="server"
+PRUNE_MIB=""
+SINGLE_DRIVE_BITCOIN=false
 DEPLOY_KEY=""
 HEADSCALE_SERVER=""
 HEADSCALE_KEY=""
@@ -38,6 +47,8 @@ LOG="/tmp/sovran-headless-install.log"
 
 BYTES_256GB=$((256 * 1024 * 1024 * 1024))
 BYTES_2TB=$((2 * 1000 * 1000 * 1000 * 1000))
+DEFAULT_PRUNE_MIB=10000
+MIN_PRUNE_MIB=550
 
 # ── Logging ───────────────────────────────────────────────────────────────────
 exec > >(tee -a "$LOG") 2>&1
@@ -57,6 +68,12 @@ while [[ $# -gt 0 ]]; do
         --disk)        DISK="$2";        shift 2 ;;
         --data-disk)   DATA_DISK="$2";   shift 2 ;;
         --role)        ROLE="$2";        shift 2 ;;
+        --prune)       PRUNE_MIB="$DEFAULT_PRUNE_MIB"; shift 1 ;;
+        --prune-mib)
+            [[ $# -ge 2 ]] || die "--prune-mib requires an integer MiB value (>= ${MIN_PRUNE_MIB})"
+            PRUNE_MIB="$2"
+            shift 2
+            ;;
         --deploy-key)  DEPLOY_KEY="$2";  shift 2 ;;
         --headscale-server) HEADSCALE_SERVER="$2"; shift 2 ;;
         --headscale-key)    HEADSCALE_KEY="$2";    shift 2 ;;
@@ -75,6 +92,15 @@ case "$ROLE" in
     server|desktop|node) ;;
     *) die "--role must be one of: server, desktop, node" ;;
 esac
+
+if [[ -n "$PRUNE_MIB" ]]; then
+    if [[ "$ROLE" == "desktop" ]]; then
+        die "--prune / --prune-mib cannot be used with --role desktop (Bitcoin is disabled on Desktop Only)."
+    fi
+    if ! [[ "$PRUNE_MIB" =~ ^[0-9]+$ ]] || [[ "$PRUNE_MIB" -lt "$MIN_PRUNE_MIB" ]]; then
+        die "--prune-mib must be an integer >= ${MIN_PRUNE_MIB} (got: ${PRUNE_MIB})"
+    fi
+fi
 
 # Desktop Only ships no SSH daemon and rejects remote deploy mode (see
 # modules/core/remote-deploy.nix). Fail early instead of writing a custom.nix
@@ -121,6 +147,18 @@ if [[ -n "$DATA_DISK" ]]; then
     log "Data disk $DATA_DISK: $DATA_SIZE bytes"
     [[ "$DATA_SIZE" -ge "$BYTES_2TB" ]] \
         || die "Data disk $DATA_DISK is too small ($(( DATA_SIZE / 1024 / 1024 / 1024 )) GB). Minimum is 2 TB."
+elif [[ "$ROLE" == "node" ]]; then
+    SINGLE_DRIVE_BITCOIN=true
+    if [[ "$OS_SIZE" -lt "$BYTES_2TB" && -z "$PRUNE_MIB" ]]; then
+        die "Single-drive full Bitcoin Node requires an OS disk >= 2 TB (got $(( OS_SIZE / 1024 / 1024 / 1024 )) GB). Pass --prune (or --prune-mib ${DEFAULT_PRUNE_MIB}) for a pruned node on >= 256 GB, or pass --data-disk with a >= 2 TB second drive."
+    fi
+    if [[ -n "$PRUNE_MIB" ]]; then
+        log "WARNING: Pruned Bitcoin node enabled (prune=${PRUNE_MIB} MiB) — for testing only."
+        log "WARNING: Reduced sovereignty — Electrs, Mempool, Sparrow Auto-Link, and historical wallet/LND rescans are disabled. Use a >= 2 TB drive for a full archival node."
+        log "Bitcoin Node storage: single-drive pruned on $DISK (/var/lib/bitcoind, prune=${PRUNE_MIB} MiB)"
+    else
+        log "Bitcoin Node storage: single-drive full archival node on $DISK (/var/lib/bitcoind + /var/lib/electrs)"
+    fi
 fi
 
 # ── Helper: partition suffix ──────────────────────────────────────────────────
@@ -286,6 +324,13 @@ esac
   sovran_systemsOS.roles.desktop = lib.mkDefault ${IS_DESKTOP};
   sovran_systemsOS.roles.node = lib.mkDefault ${IS_NODE};
 EOF
+
+    if [[ "$SINGLE_DRIVE_BITCOIN" == "true" ]]; then
+        echo "  sovran_systemsOS.bitcoin.singleDrive = lib.mkDefault true;"
+    fi
+    if [[ -n "$PRUNE_MIB" ]]; then
+        echo "  sovran_systemsOS.bitcoin.pruneMiB = lib.mkDefault ${PRUNE_MIB};"
+    fi
 
     if [[ "$BOOT_MODE" == "bios" ]]; then
         GRUB_DEVICE=$(nix_string "$DISK")
