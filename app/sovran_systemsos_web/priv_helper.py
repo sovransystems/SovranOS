@@ -152,6 +152,9 @@ ALLOWED_SECRET_PATHS: frozenset[str] = frozenset({
     "/var/lib/domains/nostr-rs-relay",
     "/var/lib/domains/element-calling",
     "/var/lib/domains/sslemail",
+    "/etc/nixos/custom.nix",
+    "/etc/nixos/flake.lock",
+    "/var/lib/njalla/ddns_urls.json",
 })
 
 ALLOWED_LOG_PATHS: dict[str, str] = {
@@ -414,6 +417,8 @@ class PrivHelperDispatcher:
             "password_migration": self._op_password_migration,
             "wallet_acl": self._op_wallet_acl,
             "eject_backup_drive": self._op_eject_backup_drive,
+            "get_firewall_ports": self._op_get_firewall_ports,
+            "get_bitcoin_sync": self._op_get_bitcoin_sync,
         }
 
     def dispatch(self, request: dict[str, Any]) -> dict[str, Any]:
@@ -660,6 +665,65 @@ class PrivHelperDispatcher:
         from . import backup_ops
 
         return backup_ops.eject_external_drive(norm, run_cmd=self._run_cmd, which_fn=shutil.which)
+
+    def _op_get_firewall_ports(self, _params: dict[str, Any]) -> dict[str, Any]:
+        tcp: set[int] = set()
+        udp: set[int] = set()
+        try:
+            proc = self._run_cmd(
+                ["nft", "list", "ruleset"],
+                capture_output=True, text=True, timeout=5, check=False,
+            )
+            if proc.returncode == 0:
+                text = proc.stdout
+                for proto, bucket in (("tcp", tcp), ("udp", udp)):
+                    for m in re.finditer(rf"{proto}\s+dport\s+\{{\s*([^}}]+?)\s*\}}", text):
+                        for token in re.split(r"[\s,]+", m.group(1)):
+                            token = token.strip()
+                            if re.match(r"^\d+$", token):
+                                bucket.add(int(token))
+                            elif re.match(r"^(\d+)-(\d+)$", token):
+                                lo, hi = token.split("-")
+                                bucket.update(range(int(lo), int(hi) + 1))
+                    for m in re.finditer(rf"{proto}\s+dport\s+(\d+(?:-\d+)?)\b", text):
+                        token = m.group(1)
+                        if re.match(r"^\d+$", token):
+                            bucket.add(int(token))
+                        else:
+                            lo, hi = token.split("-")
+                            bucket.update(range(int(lo), int(hi) + 1))
+                return {"tcp": sorted(tcp), "udp": sorted(udp)}
+        except Exception:
+            pass
+        try:
+            proc = self._run_cmd(
+                ["iptables", "-L", "-n"],
+                capture_output=True, text=True, timeout=5, check=False,
+            )
+            if proc.returncode == 0:
+                for line in proc.stdout.splitlines():
+                    m = re.search(r"(tcp|udp).*dpts?:(\d+)(?::(\d+))?", line)
+                    if m:
+                        bucket = tcp if m.group(1) == "tcp" else udp
+                        lo = int(m.group(2))
+                        hi = int(m.group(3)) if m.group(3) else lo
+                        bucket.update(range(lo, hi + 1))
+        except Exception:
+            pass
+        return {"tcp": sorted(tcp), "udp": sorted(udp)}
+
+    def _op_get_bitcoin_sync(self, _params: dict[str, Any]) -> dict[str, Any]:
+        datadir = "/run/media/Second_Drive/BTCEcoandBackup/Bitcoin_Node"
+        try:
+            proc = self._run_cmd(
+                ["bitcoin-cli", f"-datadir={datadir}", "getblockchaininfo"],
+                capture_output=True, text=True, timeout=3, check=False,
+            )
+            if proc.returncode == 0 and proc.stdout.strip():
+                return {"info": json.loads(proc.stdout)}
+        except Exception:
+            pass
+        return {"info": None}
 
 
 # ── Unix-Socket Server ────────────────────────────────────────────────────────
@@ -934,6 +998,18 @@ class PrivHelperClient:
 
     def eject_backup_drive(self, target: str) -> dict[str, Any]:
         return self.call("eject_backup_drive", {"target": target})
+
+    def get_firewall_ports(self) -> dict[str, set[int]]:
+        res = self.call("get_firewall_ports")
+        return {
+            "tcp": {int(p) for p in res.get("tcp", [])},
+            "udp": {int(p) for p in res.get("udp", [])},
+        }
+
+    def get_bitcoin_sync(self) -> dict[str, Any] | None:
+        res = self.call("get_bitcoin_sync")
+        info = res.get("info")
+        return info if isinstance(info, dict) else None
 
 
 def get_client() -> PrivHelperClient | None:

@@ -979,8 +979,17 @@ _ONBOARDING_JS_HASH = _file_hash("onboarding.js")
 
 def _get_locked_info():
     try:
-        with open(FLAKE_LOCK_PATH, "r") as f:
-            lock = json.load(f)
+        from . import priv_helper
+
+        client = priv_helper.get_client()
+        if client is not None and FLAKE_LOCK_PATH in priv_helper.ALLOWED_SECRET_PATHS:
+            raw = client.read_secret(FLAKE_LOCK_PATH)
+            if raw is None:
+                return None, None
+            lock = json.loads(raw)
+        else:
+            with open(FLAKE_LOCK_PATH, "r") as f:
+                lock = json.load(f)
         nodes = lock.get("nodes", {})
         node = nodes.get(FLAKE_INPUT_NAME, {})
         locked = node.get("locked", {})
@@ -1292,6 +1301,15 @@ def _get_firewall_allowed_ports() -> dict[str, set[int]]:
     Tries ``nft list ruleset`` first (NixOS default), then falls back to
     ``iptables -L -n``.  Returns a dict with keys ``"tcp"`` and ``"udp"``.
     """
+    from . import priv_helper
+
+    client = priv_helper.get_client()
+    if client is not None:
+        try:
+            return client.get_firewall_ports()
+        except priv_helper.PrivHelperError:
+            pass
+
     result: dict[str, set[int]] = {"tcp": set(), "udp": set()}
 
     # ── nftables ─────────────────────────────────────────────────
@@ -2099,6 +2117,24 @@ def _recover_stale_backup_status() -> bool:
 
 # ── custom.nix Hub Managed section helpers ────────────────────────
 
+def _read_custom_nix_text() -> str | None:
+    """Read custom.nix, delegating through priv_helper when active so 0600
+    root-owned custom.nix files remain readable by the unprivileged Hub."""
+    from . import priv_helper
+
+    client = priv_helper.get_client()
+    if client is not None and CUSTOM_NIX == "/etc/nixos/custom.nix":
+        try:
+            return client.read_secret(CUSTOM_NIX)
+        except priv_helper.PrivHelperError:
+            return None
+    try:
+        with open(CUSTOM_NIX, "r") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
 def _read_hub_overrides() -> tuple[dict, str | None, str | None, str | None]:
     """Parse the Hub Managed section inside custom.nix.
     Returns (features_dict, nostr_pubkey_or_none, timezone_or_none, locale_or_none)."""
@@ -2106,9 +2142,8 @@ def _read_hub_overrides() -> tuple[dict, str | None, str | None, str | None]:
     nostr_pubkey = None
     timezone = None
     locale = None
-    try:
-        with open(CUSTOM_NIX, "r") as f:
-            content = f.read()
+    content = _read_custom_nix_text()
+    if content is not None:
         begin = content.find(HUB_BEGIN)
         end = content.find(HUB_END)
         if begin == -1 or end == -1:
@@ -2154,16 +2189,25 @@ def _read_hub_overrides() -> tuple[dict, str | None, str | None, str | None]:
         )
         if m4:
             locale = m4.group(1)
-    except FileNotFoundError:
-        pass
     if not nostr_pubkey:
         # Fallback for installs that only have the legacy secrets file
         # (written by the retired relay feature): migrate it to hex too.
-        try:
-            with open(NOSTR_NPUB_LEGACY_FILE, "r") as f:
-                nostr_pubkey = _nostr_key_to_hex(f.read())
-        except OSError:
-            pass
+        from . import priv_helper
+
+        client = priv_helper.get_client()
+        if client is not None and NOSTR_NPUB_LEGACY_FILE in priv_helper.ALLOWED_SECRET_PATHS:
+            try:
+                raw_legacy = client.read_secret(NOSTR_NPUB_LEGACY_FILE)
+                if raw_legacy:
+                    nostr_pubkey = _nostr_key_to_hex(raw_legacy)
+            except priv_helper.PrivHelperError:
+                pass
+        else:
+            try:
+                with open(NOSTR_NPUB_LEGACY_FILE, "r") as f:
+                    nostr_pubkey = _nostr_key_to_hex(f.read())
+            except OSError:
+                pass
     return features, nostr_pubkey, timezone, locale
 
 
@@ -2190,10 +2234,8 @@ def _write_hub_overrides(features: dict, nostr_pubkey: str | None, timezone: str
         + HUB_END + "\n"
     )
 
-    try:
-        with open(CUSTOM_NIX, "r") as f:
-            content = f.read()
-    except FileNotFoundError:
+    content = _read_custom_nix_text()
+    if content is None:
         return
 
     begin = content.find(HUB_BEGIN)
@@ -2248,10 +2290,8 @@ def _migrate_strip_deprecated_features() -> None:
     This is a no-op (and never raises) if CUSTOM_NIX is missing, unreadable, or
     contains no deprecated lines.
     """
-    try:
-        with open(CUSTOM_NIX, "r") as f:
-            content = f.read()
-    except (FileNotFoundError, OSError):
+    content = _read_custom_nix_text()
+    if content is None:
         return
 
     # Quick-exit: if none of the deprecated ids appear, nothing to do.
@@ -3011,6 +3051,18 @@ def _get_bitcoin_sync_info() -> dict | None:
     cached_at, cached_val = _btc_sync_cache
     if now - cached_at < _BTC_SYNC_CACHE_TTL:
         return cached_val
+
+    from . import priv_helper
+
+    client = priv_helper.get_client()
+    if client is not None:
+        try:
+            info = client.get_bitcoin_sync()
+            _btc_sync_cache = (now, info)
+            return info
+        except priv_helper.PrivHelperError:
+            _btc_sync_cache = (now, None)
+            return None
 
     try:
         result = subprocess.run(
