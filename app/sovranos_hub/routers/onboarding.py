@@ -45,7 +45,10 @@ def create_router(
 
     @router.get("/api/onboarding/status")
     async def api_onboarding_status():
-        ensure_onboarding_reopened_for_migration()
+        # Talks to the privilege helper: keep it off the event loop.
+        await asyncio.get_running_loop().run_in_executor(
+            None, ensure_onboarding_reopened_for_migration
+        )
         complete = os.path.exists(onboarding_flag)
         return {"complete": complete}
 

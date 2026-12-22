@@ -40,7 +40,8 @@ def create_router(
             loop.run_in_executor(None, get_internal_ip),
             loop.run_in_executor(None, get_external_ip),
         )
-        save_internal_ip(internal)
+        # Talks to the privilege helper: keep it off the event loop.
+        await loop.run_in_executor(None, save_internal_ip, internal)
         set_cached_external_ip(external)
         return {"internal_ip": internal, "external_ip": external}
 
