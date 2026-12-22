@@ -669,6 +669,15 @@ app = FastAPI(title="SovranOS Hub")
 class NoCacheMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request, call_next):
         response = await call_next(request)
+        # Scripts, styles and icons carry ?v=<build>, and a new build gets a new
+        # address, so the browser can keep them and never show an outdated copy.
+        if (
+            response.status_code == 200
+            and request.url.path.startswith("/static/")
+            and request.query_params.get("v") == ASSET_VERSION
+        ):
+            response.headers["Cache-Control"] = "private, max-age=31536000, immutable"
+            return response
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
         response.headers["Pragma"] = "no-cache"
         response.headers["Expires"] = "0"

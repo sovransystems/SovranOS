@@ -106,8 +106,16 @@ function formatDuration(seconds) {
 // expired session at the same time.
 let _authRedirectInProgress = false;
 
+// Versioned address, so the browser can keep icons between visits.
+function iconUrl(icon) {
+  return "/static/icons/" + encodeURIComponent(icon) + ".svg?v=" + (document.documentElement.dataset.assetVersion || "");
+}
+
 async function apiFetch(path, options) {
-  const res = await fetch(path, options || {});
+  // index.html already sent the first requests; use each answer only once.
+  const early = !options && window.__earlyFetch && window.__earlyFetch[path];
+  if (early) delete window.__earlyFetch[path];
+  const res = await (early || fetch(path, options || {}));
   if (res.status === 401) {
     if (!_authRedirectInProgress) {
       _authRedirectInProgress = true;
