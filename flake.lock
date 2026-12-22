@@ -154,13 +154,13 @@
       "locked": {
         "lastModified": 1797187031,
         "narHash": "sha256-SNEREkpThEy4sSEkiCW0qbBX6z73OX/CfPVwAkF43aw=",
-        "owner": "naturallaw777",
+        "owner": "sovransystems",
         "repo": "Sovran_Bitcoin",
         "rev": "14d9595bbd08213bf430f3c6168a60103c1ade47",
         "type": "github"
       },
       "original": {
-        "owner": "naturallaw777",
+        "owner": "sovransystems",
         "repo": "Sovran_Bitcoin",
         "type": "github"
       }
