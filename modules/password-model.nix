@@ -148,7 +148,13 @@ in
   systemd.services.free-password-migration.enable = false;
 
   # ── 3. The Hub verifies passwords against /etc/shadow via libxcrypt ───────
-  systemd.services.sovran-hub-web.environment.LIBCRYPT = "${pkgs.libxcrypt}/lib/libcrypt.so.1";
+  # Use the unversioned name: libxcrypt ships libcrypt.so.2, not .so.1.
+  # The privilege helper does the verifying, so it needs this too. Without it,
+  # the helper finds no libcrypt and rejects every password, even correct ones.
+  # It gets only the absolute path, not LD_LIBRARY_PATH, because it starts
+  # other programs as root and they would inherit that.
+  systemd.services.sovran-hub-helper.environment.LIBCRYPT = "${lib.getLib pkgs.libxcrypt}/lib/libcrypt.so";
+  systemd.services.sovran-hub-web.environment.LIBCRYPT = "${lib.getLib pkgs.libxcrypt}/lib/libcrypt.so";
   # ctypes fallback lookups (bare "libcrypt.so.1" / "libpam.so.0") resolve
   # through LD_LIBRARY_PATH inside the unit. Without this they find nothing
   # on NixOS (no ld.so.conf paths) or glibc's failure-token libcrypt stub,

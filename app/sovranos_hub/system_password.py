@@ -11,7 +11,8 @@ Rules
   * No keyring code anywhere: the GNOME login keyring is decoupled from the login password
     (blank-password keyring, pam_gnome_keyring off), so nothing has to be wiped or re-keyed.
 
-Needs libxcrypt. On NixOS the Hub service gets:  environment.LIBCRYPT = "${pkgs.libxcrypt}/lib/libcrypt.so.1"
+Needs libxcrypt. On NixOS the Hub service gets:  environment.LIBCRYPT = "${lib.getLib pkgs.libxcrypt}/lib/libcrypt.so"
+(the helper, which does the verification, needs it as well)
 """
 from __future__ import annotations
 

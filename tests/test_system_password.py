@@ -152,6 +152,17 @@ class HubUnitMustBeAbleToLoadItsVerifiers(unittest.TestCase):
         self.assertIn("LD_LIBRARY_PATH", nix)
         self.assertIn("pkgs.libxcrypt pkgs.pam", nix)
 
+    def test_helper_unit_gets_libcrypt_too(self):
+        # The root helper does the verifying since the web service lost root.
+        # Without LIBCRYPT it rejects every password, correct or not.
+        nix = _read("modules", "password-model.nix")
+        for unit in ("sovran-hub-helper", "sovran-hub-web"):
+            self.assertIn(
+                f'systemd.services.{unit}.environment.LIBCRYPT = '
+                '"${lib.getLib pkgs.libxcrypt}/lib/libcrypt.so";', nix)
+        # libxcrypt ships libcrypt.so.2: a pinned .so.1 path does not exist.
+        self.assertNotIn('/lib/libcrypt.so.1"', nix)
+
     def test_no_unix_chkpwd_shortcut(self):
         # unix_chkpwd refuses (and stalls) when invoked outside pam_unix;
         # PAM is the only supported route to it.
@@ -171,10 +182,9 @@ class RootHintMustNotClaimItIsTheFreePassword(unittest.TestCase):
     def test_root_gets_its_own_hint(self):
         self.assertIn("ROOT_DISPLAY_FILE", self.server)
         start = self.server.index('if filepath == sp.ROOT_DISPLAY_FILE:')
-        block = self.server[start:start + 1400]
-        self.assertIn("Root has no desktop or Hub sign-in", block)
-        self.assertIn("sudo passwd root", block)
-        self.assertIn("Security Reset", block)
+        block = self.server[start:self.server.index("elif migration:", start)]
+        self.assertIn("you sign in with your Free Account password", block)
+        self.assertNotIn("It is the password you use to sign in", block)
 
 
 class DefaultKeyringMustStayTheBlankLoginKeyring(unittest.TestCase):
