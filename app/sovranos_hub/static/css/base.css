@@ -182,6 +182,12 @@ button { font-family: inherit; }
   filter: brightness(1.08);
 }
 
+.login-hint {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  margin-top: 6px;
+}
+
 .login-error {
   background: rgba(246, 97, 81, 0.10);
   border: 1px solid rgba(246, 97, 81, 0.35);

@@ -15,7 +15,7 @@ router = APIRouter()
 
 _srv: Any = None
 SESSION_COOKIE_NAME = "hub_session"
-MANUAL_LOGOUT_COOKIE_NAME = "hub_manual_logout"
+MANUAL_LOGOUT_COOKIE_NAME = "hub_manual_logout"  # Set before v1.2.2; only cleared now
 SESSION_MAX_AGE = 86400
 
 
@@ -32,6 +32,26 @@ class LoginRequest(BaseModel):
 
 def _destroy_session(token: str) -> None:
     _srv._destroy_session(token)
+
+
+def _is_this_computer(request: Request) -> bool:
+    return bool(request.client) and request.client.host in ("127.0.0.1", "::1")
+
+
+def _set_desktop_signed_out(signed_out: bool) -> None:
+    """Remember whether the desktop icon must ask for the password."""
+    path = _srv.DESKTOP_SIGNED_OUT_FILE
+    try:
+        if signed_out:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w"):
+                pass
+        else:
+            os.remove(path)
+    except FileNotFoundError:
+        pass
+    except OSError as exc:
+        _srv.logger.warning("Could not save the desktop sign-out state: %s", exc)
 
 
 @router.get("/login", response_class=HTMLResponse)
@@ -51,10 +71,14 @@ async def auto_login_redirect(request: Request):
 
     Only requests from 127.0.0.1 or ::1 are accepted so that remote clients on
     the LAN cannot bypass the password prompt by navigating to this URL.
+
+    After a sign-out on this computer the password is needed once. The desktop
+    never locks itself, so the icon must not undo a sign-out.
     """
-    client_ip = request.client.host if request.client else "unknown"
-    if client_ip not in ("127.0.0.1", "::1"):
+    if not _is_this_computer(request):
         raise HTTPException(status_code=403, detail="Forbidden")
+    if os.path.exists(_srv.DESKTOP_SIGNED_OUT_FILE):
+        return RedirectResponse(url="/login", status_code=303)
     token = _srv._create_session()
     response = RedirectResponse(url="/", status_code=303)
     response.set_cookie(
@@ -88,6 +112,8 @@ async def api_login(req: LoginRequest, request: Request):
         raise HTTPException(status_code=401, detail="Incorrect password")
 
     _srv._login_throttle.clear(client_ip)
+    if _is_this_computer(request):
+        _set_desktop_signed_out(False)
     token = _srv._create_session()
     response = JSONResponse({"ok": True})
     response.set_cookie(
@@ -104,10 +130,12 @@ async def api_login(req: LoginRequest, request: Request):
 
 @router.post("/api/logout")
 async def api_logout(request: Request):
-    """Destroy the session."""
+    """Destroy the session. On this computer, also stop the automatic sign-in."""
     token = request.cookies.get(SESSION_COOKIE_NAME)
     if token:
         _destroy_session(token)
+    if _is_this_computer(request):
+        _set_desktop_signed_out(True)
     response = JSONResponse({"ok": True})
     response.delete_cookie(key=SESSION_COOKIE_NAME)
     response.delete_cookie(key=MANUAL_LOGOUT_COOKIE_NAME)
