@@ -17,6 +17,7 @@ Zero Docker · Two-drive automatic hourly & daily OS backups · Tested, one-clic
 [SHA-256](https://downloads.sovransystems.com/Sovran_SystemsOS-1.3.1.iso.sha256) ·
 [Install](#install-sovranos) ·
 [Discussions](https://github.com/sovransystems/SovranOS/discussions) ·
+[Hardware](docs/HARDWARE.md) ·
 [Build from Source](#build-from-source)
 
 <img src="assets/desktop-screenshot.webp" alt="SovranOS — Privacy. Sovereignty. Bitcoin." width="800" />
@@ -121,7 +122,7 @@ nix build .#nixosConfigurations.sovranos-iso.config.system.build.isoImage
 | `flake.nix` · `configuration.nix` | Flake outputs, base host, GNOME, LibreOffice, private browsers, hardening, `rsnapshot` two-drive backups |
 | `modules/core/` · `modules/*.nix` | Install options/roles, Hub, Caddy, DDNS, Bitcoin integration (`Sovran_Bitcoin`), self-hosted services |
 | `app/sovranos_hub/` | SovranOS Hub FastAPI app (`routers/`), privileged helper (`priv_helper.py`), backup scripts, UI |
-| `iso/` · `docs/` | Graphical/headless installers & operator guides ([storage/VM](docs/single-drive-bitcoin-node.md), [PostgreSQL](docs/postgresql-major-upgrades.md)) |
+| `iso/` · `docs/` | Graphical/headless installers & operator guides ([hardware & VMs](docs/HARDWARE.md), [storage/VM](docs/single-drive-bitcoin-node.md), [PostgreSQL](docs/postgresql-major-upgrades.md)) |
 | `scripts/` · `tests/` | Release/signing scripts & 530+ automated tests (`pytest -v tests/` && `node tests/update_review_test.js`) |
 
 ```bash
