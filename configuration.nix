@@ -206,12 +206,22 @@
       "--encoding=UTF8"
       "--locale=${config.i18n.defaultLocale}"
     ];
+    identMap = ''
+      # Allow root-owned system units (DB init, backup, major-upgrade) and the
+      # postgres service user to connect as the postgres superuser over the local
+      # Unix socket via kernel SO_PEERCRED, without exposing trust auth.
+      root_as_postgres root postgres
+      root_as_postgres postgres postgres
+    '';
     authentication = lib.mkForce ''
-      local   all   all                 trust
-      host    all   all   127.0.0.1/32  trust
-      host    all   all   ::1/128       trust
+      # TYPE  DATABASE  USER      ADDRESS       METHOD
+      local   all       postgres                peer map=root_as_postgres
+      local   all       all                     peer
+      host    all       all       127.0.0.1/32  scram-sha-256
+      host    all       all       ::1/128       scram-sha-256
     '';
     settings = {
+      password_encryption = "scram-sha-256";
       # Memory — fixes low buffer cache hit ratio (stock default is
       # 128MB shared_buffers). effective_cache_size is only a planner
       # hint, not an allocation, so it can be generous.
