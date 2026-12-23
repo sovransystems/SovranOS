@@ -164,6 +164,8 @@ ALLOWED_LOG_PATHS: dict[str, str] = {
 }
 
 ALLOWED_PASSWORD_USERS: frozenset[str] = frozenset({"free"})
+# Accounts whose saved password the Hub may show (never verify or set for root).
+ALLOWED_DISPLAY_PASSWORD_USERS: frozenset[str] = frozenset({"free", "root"})
 
 ALLOWED_SUPPORT_SUBACTIONS: frozenset[str] = frozenset({
     "enable",
@@ -428,6 +430,7 @@ class PrivHelperDispatcher:
             "write_ddns_urls": self._op_write_ddns_urls,
             "verify_system_password": self._op_verify_system_password,
             "set_system_password": self._op_set_system_password,
+            "read_display_password": self._op_read_display_password,
             "truncate_log": self._op_truncate_log,
             "support_session": self._op_support_session,
             "write_internal_ip": self._op_write_internal_ip,
@@ -583,6 +586,22 @@ class PrivHelperDispatcher:
 
             _syspw.set_free_password(new_password)
         return {"updated": True}
+
+    def _op_read_display_password(self, params: dict[str, Any]) -> dict[str, Any]:
+        """Return the saved login password, only if it is still the current one."""
+        username = params.get("username")
+        if not isinstance(username, str) or username not in ALLOWED_DISPLAY_PASSWORD_USERS:
+            raise PrivHelperValidationError(f"Disallowed username: {username!r}")
+        from . import system_password as _syspw
+
+        if username == "free":
+            pw = _syspw.read_display_password()
+        else:
+            pw = _syspw.read_root_display_password()
+        return {
+            "password": pw,
+            "migration_pending": pw is None and bool(_syspw.migration_pending()),
+        }
 
     def _op_truncate_log(self, params: dict[str, Any]) -> dict[str, Any]:
         log_key = params.get("log_key")
@@ -1231,6 +1250,11 @@ class PrivHelperClient:
             "set_system_password",
             {"username": username, "new_password": new_password},
         )
+
+    def read_display_password(self, username: str) -> tuple[str | None, bool]:
+        """(password or None, migration pending); None means it cannot be shown."""
+        res = self.call("read_display_password", {"username": username})
+        return res.get("password") or None, bool(res.get("migration_pending"))
 
     def truncate_log(self, log_key: str) -> None:
         self.call("truncate_log", {"log_key": log_key})

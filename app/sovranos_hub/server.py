@@ -1882,6 +1882,22 @@ def _read_log(offset: int = 0) -> tuple[str, int]:
 
 # ── Credentials helpers ──────────────────────────────────────────
 
+def _read_login_password_for_display(username: str) -> tuple[str | None, bool]:
+    """(verified password or None, migration pending) for 'free' or 'root'.
+
+    The saved copies and /etc/shadow are readable by root only, so the
+    unprivileged web service has to ask the helper. Reading them here would
+    always fail and make every password look as if it had been changed.
+    """
+    from . import priv_helper
+
+    client = priv_helper.get_client()
+    if client is not None:
+        return client.read_display_password(username)
+    pw = sp.read_display_password() if username == "free" else sp.read_root_display_password()
+    return pw, pw is None and bool(sp.migration_pending())
+
+
 def _resolve_credential(cred: dict) -> dict | None:
     """Resolve a single credential entry to {label, value, ...}."""
     label = cred.get("label", "")
@@ -1915,24 +1931,28 @@ def _resolve_credential(cred: dict) -> dict | None:
     # current one (system_password verifies it against /etc/shadow).
     if filepath in (sp.DISPLAY_FILE, sp.ROOT_DISPLAY_FILE):
         try:
-            pw = (sp.read_display_password() if filepath == sp.DISPLAY_FILE
-                  else sp.read_root_display_password())
-            migration = sp.migration_pending() if pw is None else None
+            pw, migration = _read_login_password_for_display(
+                "free" if filepath == sp.DISPLAY_FILE else "root")
         except Exception as exc:
             # Never let one credential 500 the whole service-detail modal:
             # the System Passwords tile must still open and say the password
             # is unavailable instead of "Could not load service details."
             logger.warning("Could not resolve %s for display: %s", filepath, exc)
-            pw, migration = None, None
+            return {"label": label, "value": "", "unknown": True,
+                    "hint": "The Hub couldn't read this password just now. Close this window and try again in a moment."}
         if pw is None:
+            # Plain language only: no commands, and never suggest a Security
+            # Reset here -- it erases wallets and other data.
             if filepath == sp.ROOT_DISPLAY_FILE:
-                # Root is NOT the desktop/Hub sign-in: nothing a user signs
-                # in with refreshes this copy, so never show the free text.
-                hint = ("Changed outside the Hub — the Hub's saved copy no longer matches the current root password (set by the installer, 'passwd', or a terminal). Root has no desktop or Hub sign-in, so signing in will not refresh this copy. If you do not know the root password, set one in a terminal with 'sudo passwd root'; to make this tile show a root password again, run a Hub Security Reset, which sets new free + root passwords and saves copies of both.")
+                # Root is NOT the desktop/Hub sign-in, so never show the free text.
+                hint = ("The Hub can't show this password because it doesn't have the current one saved. "
+                        "You don't need it for everyday use: you sign in with your Free Account password.")
             elif migration:
-                hint = "Changed outside the Hub — finish the password step in onboarding to see it here."
+                hint = "Finish the password step in the Hub's setup screens to see your password here."
             else:
-                hint = "Changed outside the Hub — the current password is your desktop (free) sign-in password; it will show here after you next sign in to the Hub with it. Do not sign out unless you know that password — the Hub has no separate password."
+                hint = ("The Hub can't show this password because it doesn't have the current one saved. "
+                        "It is the password you use to sign in to this computer. If you change it with the "
+                        "button below, the new one will show here.")
             return {"label": label, "value": "", "unknown": True, "hint": hint}
         return {"label": label, "value": prefix + pw + suffix, "multiline": multiline}
 

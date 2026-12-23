@@ -24,7 +24,7 @@ let
         { label = "Free Account / Hub Login — Password"; file = "/var/lib/secrets/free-password"; }
         { label = "Administrator (root) Password"; file = "/var/lib/secrets/root-password"; }
       ] ++ lib.optionals (!cfg.roles.desktop) [
-        { label = "SSH Passphrase — use via: ssh root@localhost"; file = "/var/lib/secrets/ssh-passphrase"; }
+        { label = "SSH Passphrase (advanced users only)"; file = "/var/lib/secrets/ssh-passphrase"; }
       ]; }
     ]
     # ── Infrastructure — Caddy + Tor (NOT desktop-only) ────────
