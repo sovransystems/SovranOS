@@ -136,6 +136,7 @@ ALLOWED_SECRET_PATHS: frozenset[str] = frozenset({
     "/var/lib/secrets/nextcloud-admin",
     "/var/lib/secrets/wordpress-admin",
     "/var/lib/secrets/vaultwarden/vaultwarden.env",
+    "/var/lib/albyhub/unlock-password",
     "/etc/nix-bitcoin-secrets/rtl-password",
     "/var/lib/gnome-remote-desktop/rdp-username",
     "/var/lib/gnome-remote-desktop/rdp-password",

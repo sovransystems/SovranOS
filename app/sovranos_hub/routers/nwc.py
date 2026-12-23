@@ -8,6 +8,7 @@ import re
 import urllib.error
 import urllib.parse
 import urllib.request
+from functools import lru_cache
 from html import escape as _html_escape
 from typing import Any, Callable
 
@@ -15,7 +16,7 @@ from fastapi import APIRouter
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel
 
-from ..priv_helper import read_domain_file
+from ..priv_helper import PrivHelperError, get_client, read_domain_file
 from ..qr_utils import (
     _generate_qr_base64,
     _generate_qr_png_bytes,
@@ -31,6 +32,7 @@ try:
 except ImportError:  # pragma: no cover - exercised in repo-only CI
     _nwc_mgr = None
 
+NWC_UNLOCK_PASSWORD_FILE = "/var/lib/albyhub/unlock-password"
 NWC_DOMAIN_FILE = "/var/lib/domains/lightning"
 NWC_ALIAS_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 NWC_MIN_SENDABLE_MSAT = getattr(_nwc_mgr, "NWC_MIN_SENDABLE_MSAT", 1_000)
@@ -57,6 +59,30 @@ def _nwc_validate_alias(alias: str) -> bool:
 def _get_nwc_mgr() -> Any:
     """Return the runtime sovran_nwc manager module, or None if unavailable."""
     return _nwc_mgr
+
+
+@lru_cache(maxsize=1)
+def _wallet_manager_for(mgr: Any, password: str) -> Any:
+    """Keep one manager, and with it one login, until the password changes."""
+    return mgr.AlbyHubManager(unlock_password=password)
+
+
+def _wallet_manager(mgr: Any) -> Any:
+    """Return the wallet manager, unlocked with the password only root may read."""
+    client = get_client()
+    if client is None:
+        return mgr.get_manager()
+    try:
+        password = (client.read_secret(NWC_UNLOCK_PASSWORD_FILE) or "").strip()
+    except (OSError, PrivHelperError):
+        password = ""
+    if not password:
+        raise mgr.AlbyHubError(
+            "unlock_password_unavailable",
+            "Your wallets could not be unlocked. Restart this service under "
+            "Service & Setup, then press Refresh.",
+        )
+    return _wallet_manager_for(mgr, password)
 
 
 def _nwc_unavailable() -> JSONResponse:
@@ -124,7 +150,7 @@ def create_router(*, validate_domain: Callable[[str], bool]) -> APIRouter:
             )
         needle = wallet_identifier.strip().lower()
         try:
-            wallets = mgr.get_manager().list_wallets(domain)
+            wallets = _wallet_manager(mgr).list_wallets(domain)
         except mgr.AlbyHubError as exc:
             return None, domain, _nwc_error(503, exc.code, exc.args[0])
         for wallet in wallets:
@@ -150,7 +176,7 @@ def create_router(*, validate_domain: Callable[[str], bool]) -> APIRouter:
         domain = await loop.run_in_executor(None, _nwc_domain)
         try:
             wallets = await loop.run_in_executor(
-                None, mgr.get_manager().list_wallets, domain
+                None, _wallet_manager(mgr).list_wallets, domain
             )
         except mgr.AlbyHubError as exc:
             return _nwc_error(503, exc.code, exc.args[0])
@@ -196,7 +222,7 @@ def create_router(*, validate_domain: Callable[[str], bool]) -> APIRouter:
         try:
             result = await loop.run_in_executor(
                 None,
-                lambda: mgr.get_manager().create_wallet(
+                lambda: _wallet_manager(mgr).create_wallet(
                     name, alias, req.access_preset, spending_limit_sats, domain
                 ),
             )
@@ -237,7 +263,7 @@ def create_router(*, validate_domain: Callable[[str], bool]) -> APIRouter:
         try:
             result = await loop.run_in_executor(
                 None,
-                mgr.get_manager().delete_wallet,
+                _wallet_manager(mgr).delete_wallet,
                 wallet_identifier,
             )
         except mgr.AlbyHubError as exc:
@@ -259,7 +285,7 @@ def create_router(*, validate_domain: Callable[[str], bool]) -> APIRouter:
         try:
             result = await loop.run_in_executor(
                 None,
-                mgr.get_manager().drain_wallet,
+                _wallet_manager(mgr).drain_wallet,
                 wallet_identifier,
             )
         except mgr.AlbyHubError as exc:
@@ -282,7 +308,7 @@ def create_router(*, validate_domain: Callable[[str], bool]) -> APIRouter:
         try:
             result = await loop.run_in_executor(
                 None,
-                mgr.get_manager().rotate_wallet_secret,
+                _wallet_manager(mgr).rotate_wallet_secret,
                 wallet_identifier,
             )
         except mgr.AlbyHubError as exc:
@@ -323,7 +349,7 @@ def create_router(*, validate_domain: Callable[[str], bool]) -> APIRouter:
         try:
             found = await loop.run_in_executor(
                 None,
-                mgr.get_manager().find_app_by_alias,
+                _wallet_manager(mgr).find_app_by_alias,
                 normalized_alias,
             )
         except mgr.AlbyHubError as exc:
