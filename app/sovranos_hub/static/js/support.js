@@ -176,7 +176,9 @@ function renderSupportActive(status) {
       walletSection = [
         '<div class="support-wallet-box support-wallet-unlocked">',
           '<div class="support-wallet-header"><span class="support-wallet-icon">🔓</span><span class="support-wallet-title">Wallet Access: UNLOCKED</span></div>',
-          '<p class="support-wallet-desc">You have granted support temporary access to wallet files' + (unlockUntil ? ' until <strong>' + escHtml(unlockUntil) + '</strong>' : '') + '.</p>',
+          status.wallet_relock_failed
+            ? '<p class="support-wallet-desc">The wallet files could not be locked again. The Hub keeps trying. If this does not clear, end the support session.</p>'
+            : '<p class="support-wallet-desc">You have granted support temporary access to wallet files' + (unlockUntil ? ' until <strong>' + escHtml(unlockUntil) + '</strong>' : '') + '.</p>',
           '<button class="btn support-btn-wallet-lock" id="btn-wallet-lock">Re-lock Wallet Now</button>',
         '</div>',
       ].join("");
@@ -238,8 +240,8 @@ function renderSupportActive(status) {
     document.getElementById("btn-wallet-lock").addEventListener("click", walletLock);
   }
   startSupportTimer();
-  if (walletUnlocked && status.wallet_unlocked_until) {
-    startWalletUnlockTimer(status.wallet_unlocked_until);
+  if (walletUnlocked) {
+    startWalletUnlockTimer(status.wallet_unlocked_until || 0);
   }
 }
 

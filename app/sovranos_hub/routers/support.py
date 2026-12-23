@@ -3,9 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
-import os
-import time
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
@@ -17,7 +14,6 @@ router = APIRouter()
 
 _srv: Any = None
 WALLET_UNLOCK_DURATION_DEFAULT = 3600  # 1 hour
-WALLET_UNLOCK_FILE = "/var/lib/sovran/support-wallet-unlock.json"
 
 
 def bind(server_module: Any) -> APIRouter:
@@ -50,6 +46,7 @@ async def api_support_status():
         "acl_applied": session.get("acl_applied", False),
         "protected_paths": session.get("protected_paths", []),
         "wallet_unlocked": wallet_unlocked,
+        "wallet_relock_failed": bool(unlock_info.get("relock_failed")),
         "wallet_unlocked_until": unlock_info.get("expires_at") if wallet_unlocked else None,
         "wallet_unlocked_until_human": unlock_info.get("expires_at_human") if wallet_unlocked else None,
     }
@@ -114,29 +111,14 @@ async def api_support_wallet_unlock(req: WalletUnlockRequest):
         raise HTTPException(status_code=400, detail="No active support session")
 
     duration = max(300, min(req.duration, 14400))  # clamp: 5 min – 4 hours
-    expires_at = time.time() + duration
-    expires_human = time.strftime("%Y-%m-%d %H:%M:%S %Z", time.localtime(expires_at))
-
-    await loop.run_in_executor(None, _srv._revoke_wallet_acls)
-
-    unlock_info = {
-        "unlocked_at": time.time(),
-        "expires_at": expires_at,
-        "expires_at_human": expires_human,
-        "duration": duration,
-    }
-    os.makedirs(os.path.dirname(WALLET_UNLOCK_FILE), exist_ok=True)
-    with open(WALLET_UNLOCK_FILE, "w") as f:
-        json.dump(unlock_info, f)
-
-    _srv._log_support_audit(
-        "WALLET_UNLOCKED",
-        f"duration={duration}s expires={expires_human}",
-    )
+    try:
+        info = await loop.run_in_executor(None, _srv._grant_wallet_access, duration)
+    except OSError:
+        raise HTTPException(status_code=500, detail="Failed to grant wallet access")
     return {
         "ok": True,
-        "expires_at": expires_at,
-        "expires_at_human": expires_human,
+        "expires_at": info["expires_at"],
+        "expires_at_human": info["expires_at_human"],
         "message": f"Wallet access granted for {duration // 60} minutes",
     }
 
@@ -147,13 +129,14 @@ async def api_support_wallet_lock():
     _require_support_role()
     loop = asyncio.get_event_loop()
 
-    try:
-        os.remove(WALLET_UNLOCK_FILE)
-    except FileNotFoundError:
-        pass
-
-    await loop.run_in_executor(None, _srv._apply_wallet_acls)
-    _srv._log_support_audit("WALLET_LOCKED", "user-initiated")
+    locked = await loop.run_in_executor(
+        None, _srv._end_wallet_access, "WALLET_LOCKED", "user-initiated"
+    )
+    if not locked:
+        raise HTTPException(
+            status_code=500,
+            detail="The wallet files could not be locked. Please try again.",
+        )
     return {"ok": True, "message": "Wallet access revoked"}
 
 
