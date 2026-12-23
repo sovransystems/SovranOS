@@ -452,53 +452,6 @@ class TestFrontendAuthRecovery(unittest.TestCase):
         self.assertNotIn('window.location.replace("/auto-login")', self.helpers)
 
 
-class TestManualLogoutPersistence(unittest.TestCase):
-    """Hub sign-out must NOT make the desktop Hub icon demand a password.
-
-    The icon is a trusted local entry point (its user is already signed in
-    to the OS), and the old hub_manual_logout cookie blocked it for 400
-    days after a single sign-out -- users read that as "the Hub is locked".
-    Sign-out still destroys the session; LAN clients never get auto-login.
-    """
-
-    @classmethod
-    def setUpClass(cls):
-        path = os.path.join(_REPO_ROOT, "app", "sovranos_hub", "routers", "auth.py")
-        with open(path, encoding="utf-8") as f:
-            cls.server = f.read()
-
-    def _between(self, start, end):
-        return self.server.split(start, 1)[1].split(end, 1)[0]
-
-    def test_auto_login_ignores_manual_logout_cookie(self):
-        route = self._between(
-            '@router.get("/auto-login")',
-            '@router.post("/api/login")',
-        )
-        self.assertNotIn("request.cookies.get(MANUAL_LOGOUT_COOKIE_NAME)", route)
-        self.assertNotIn('RedirectResponse(url="/login"', route)
-        # Legacy cookies are cleared so the icon keeps working.
-        self.assertIn("response.delete_cookie(key=MANUAL_LOGOUT_COOKIE_NAME)", route)
-
-    def test_logout_sets_no_persistent_manual_logout_cookie(self):
-        route = self._between(
-            '@router.post("/api/logout")',
-            "def _get_sovran_version",
-        )
-        self.assertNotIn("max_age=MANUAL_LOGOUT_MAX_AGE", route)
-        self.assertIn("response.delete_cookie(key=MANUAL_LOGOUT_COOKIE_NAME)", route)
-        self.assertIn("_destroy_session(token)", route)
-
-    def test_password_login_clears_manual_logout_cookie(self):
-        route = self._between(
-            '@router.post("/api/login")',
-            '@router.post("/api/logout")',
-        )
-        self.assertIn(
-            "response.delete_cookie(key=MANUAL_LOGOUT_COOKIE_NAME)", route
-        )
-
-
 class TestHubBrowserProfilePersistence(unittest.TestCase):
     """The desktop launcher must keep a persistent browser profile.
 

@@ -193,11 +193,10 @@ AUTOLAUNCH_DISABLE_FLAG = "/var/lib/sovran/hub-autolaunch-disabled"
 _HUB_STATE_DIR           = os.environ.get("SOVRAN_HUB_STATE_DIR", "/var/lib/secrets")
 HUB_SESSION_SECRET_FILE  = os.path.join(_HUB_STATE_DIR, "hub-session-secret")
 SESSION_COOKIE_NAME      = "hub_session"
-MANUAL_LOGOUT_COOKIE_NAME = "hub_manual_logout"
 SESSION_MAX_AGE          = 86400  # 24 hours
-# Chromium limits persistent cookies to roughly 400 days. This marker only
-# suppresses desktop auto-login until the next successful password login.
-MANUAL_LOGOUT_MAX_AGE    = 400 * 86400
+# Exists while the user of this computer is signed out of the Hub. The desktop
+# icon then asks for the password. Removed by the next sign-in on this computer.
+DESKTOP_SIGNED_OUT_FILE  = os.path.join(_HUB_STATE_DIR, "desktop-signed-out")
 
 # Sessions are persisted here so logins survive a restart of the Hub service.
 # nixos-rebuild switch restarts sovran-hub-web.service during activation (its

@@ -400,11 +400,8 @@ let
   '';
 
   # ── Brave Origin launcher wrapper: a *persistent* per-user profile dir.
-  #    It must NOT be wiped on exit: the Hub's logout marker cookie
-  #    (hub_manual_logout) and the session cookie live in this profile.
-  #    Launching from a fresh/ephemeral profile every time throws away the
-  #    marker, so /auto-login would mint a new session and silently log the
-  #    user straight back in after they signed out and reopened the window.
+  #    It must NOT be wiped on exit: the session cookie lives in this profile.
+  #    Whether the user signed out is remembered by the Hub itself, not here.
   #    A stable directory also keeps the Wayland app_id deterministic so
   #    GNOME Shell can match the window to the .desktop entry (dock icon).
   hub-brave-wrapper = pkgs.writeShellScript "sovran-hub-brave.sh" ''

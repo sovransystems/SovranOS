@@ -25,8 +25,10 @@
             name="password"
             autocomplete="current-password"
             autofocus
-            placeholder="Enter your SovranOS Hub password"
+            placeholder="Enter your password"
+            aria-describedby="password-hint"
           />
+          <div class="login-hint" id="password-hint">The same password you use to sign in to your SovranOS computer.</div>
         </div>
 
         <div class="login-error" id="login-error">Incorrect password. Please try again.</div>
