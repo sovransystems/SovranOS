@@ -537,6 +537,246 @@ class LanPolicy:
         return self._nets
 
 
+# ── Host header (anti-DNS-rebinding), CSRF, and /auto-login guards ───────────
+
+_SINGLE_LABEL_HOST_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+_MDNS_LOCAL_HOST_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.local$")
+_LOOPBACK_HOSTS: frozenset[str] = frozenset({"localhost", "127.0.0.1", "::1"})
+_MUTATING_METHODS: frozenset[str] = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+
+
+def _parse_host_header(host_header: str | None) -> tuple[str, int | None] | None:
+    """Parse an HTTP Host header into ``(normalized_host, port)`` or ``None``.
+
+    Rejects empty headers, whitespace, userinfo, paths, and invalid ports.
+    Bracketed IPv6 literals (``[::1]:8937``) return the bare IPv6 address
+    (``::1``) without brackets.
+    """
+    if not host_header or not isinstance(host_header, str):
+        return None
+    raw = host_header.strip()
+    if not raw or any(ch in raw for ch in (" ", "\t", "\r", "\n", "/", "\\", "@", "?", "#")):
+        return None
+    port: int | None = None
+    if raw.startswith("["):
+        end = raw.find("]")
+        if end == -1:
+            return None
+        host = raw[1:end].lower()
+        rest = raw[end + 1:]
+        if rest:
+            if not rest.startswith(":"):
+                return None
+            port_str = rest[1:]
+            if not port_str.isdigit():
+                return None
+            port = int(port_str)
+            if not (1 <= port <= 65535):
+                return None
+        # Bracketed form must be a valid IPv6 literal
+        try:
+            addr = ipaddress.ip_address(host)
+            if addr.version != 6:
+                return None
+            host = str(addr)
+        except ValueError:
+            return None
+        return host, port
+
+    if raw.count(":") > 1:
+        # Unbracketed IPv6 literal (no port)
+        try:
+            addr = ipaddress.ip_address(raw.lower())
+            if addr.version != 6:
+                return None
+            return str(addr), None
+        except ValueError:
+            return None
+
+    if ":" in raw:
+        host_part, port_str = raw.rsplit(":", 1)
+        if not port_str.isdigit():
+            return None
+        port = int(port_str)
+        if not (1 <= port <= 65535):
+            return None
+        host = host_part.lower()
+    else:
+        host = raw.lower()
+
+    if not host:
+        return None
+    return host, port
+
+
+def _normalized_authority(host: str, port: int | None) -> str:
+    """Format a parsed ``(host, port)`` into a canonical comparison string."""
+    try:
+        addr = ipaddress.ip_address(host)
+        if addr.version == 6:
+            host = f"[{addr}]"
+        else:
+            host = str(addr)
+    except ValueError:
+        pass
+    return f"{host}:{port}" if port is not None else host
+
+
+def _extract_url_authority(url_header: str) -> str | None:
+    """Return canonical ``host[:port]`` from an Origin or Referer URL, or None."""
+    if not url_header or not isinstance(url_header, str):
+        return None
+    raw = url_header.strip()
+    if not raw or raw.lower() == "null":
+        return None
+    try:
+        parsed = urllib.parse.urlparse(raw)
+    except ValueError:
+        return None
+    if parsed.scheme.lower() not in ("http", "https"):
+        return None
+    if not parsed.netloc or parsed.username is not None or parsed.password is not None:
+        return None
+    parsed_host = _parse_host_header(parsed.netloc)
+    if parsed_host is None:
+        return None
+    return _normalized_authority(*parsed_host)
+
+
+def is_loopback_host(host_header: str | None) -> bool:
+    """Return True iff *host_header* refers strictly to loopback."""
+    parsed = _parse_host_header(host_header)
+    if parsed is None:
+        return False
+    host, _ = parsed
+    if host in _LOOPBACK_HOSTS:
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+class HostPolicy:
+    """Rejects DNS-rebinding Host headers while allowing LAN, mDNS, and loopback hosts.
+
+    Accepts:
+    - Loopback and single-label local hostnames (e.g. ``localhost``, ``nixos``,
+      ``sovransystemsos`` — single-label names cannot be registered on public DNS).
+    - ``<label>.local`` mDNS hostnames (RFC 6762).
+    - IPv4/IPv6 literals accepted by ``lan_policy``.
+    Rejects all multi-label external DNS domains (e.g. ``evil.com``,
+    ``127.0.0.1.nip.io``) and public IP addresses.
+    """
+
+    def __init__(self, lan_policy: LanPolicy | None = None):
+        self._lan_policy = lan_policy if lan_policy is not None else LanPolicy()
+
+    def allows(self, host_header: str | None) -> bool:
+        if not self._lan_policy.enabled:
+            return _parse_host_header(host_header) is not None
+        parsed = _parse_host_header(host_header)
+        if parsed is None:
+            return False
+        host, _ = parsed
+        if host in _LOOPBACK_HOSTS:
+            return True
+        try:
+            addr = ipaddress.ip_address(host)
+            return self._lan_policy.allows(str(addr))
+        except ValueError:
+            pass
+        if _SINGLE_LABEL_HOST_RE.fullmatch(host):
+            return True
+        if _MDNS_LOCAL_HOST_RE.fullmatch(host):
+            return True
+        return False
+
+
+def check_csrf_request(
+    method: str,
+    host_header: str | None,
+    origin_header: str | None,
+    referer_header: str | None,
+    sec_fetch_site: str | None,
+) -> tuple[bool, str]:
+    """Validate browser CSRF headers on state-changing HTTP requests.
+
+    Returns ``(allowed, reason)``. Safe methods (GET/HEAD/OPTIONS) pass.
+    On mutating methods (POST/PUT/PATCH/DELETE):
+    - ``Sec-Fetch-Site``, if present, must be ``same-origin`` or ``none``.
+    - ``Origin``, if present, must parse to an http(s) origin matching ``Host``.
+    - ``Referer``, if present, must parse to an http(s) URL matching ``Host``.
+    """
+    if (method or "").upper() not in _MUTATING_METHODS:
+        return True, ""
+
+    if sec_fetch_site:
+        sfs = sec_fetch_site.strip().lower()
+        if sfs not in ("same-origin", "none"):
+            return False, "Cross-site request blocked"
+
+    parsed_host = _parse_host_header(host_header)
+    expected_authority = _normalized_authority(*parsed_host) if parsed_host else None
+
+    if origin_header is not None:
+        origin_auth = _extract_url_authority(origin_header)
+        if not expected_authority or origin_auth != expected_authority:
+            return False, "Cross-origin request blocked"
+
+    if referer_header is not None:
+        ref_auth = _extract_url_authority(referer_header)
+        if not expected_authority or ref_auth != expected_authority:
+            return False, "Cross-origin referer blocked"
+
+    return True, ""
+
+
+def check_auto_login_request(
+    client_ip: str | None,
+    host_header: str | None,
+    sec_fetch_site: str | None,
+    sec_fetch_mode: str | None,
+    origin_header: str | None,
+    referer_header: str | None,
+) -> bool:
+    """Return True iff a ``GET /auto-login`` request is a genuine local launch.
+
+    Enforces:
+    - Client IP is strictly loopback (``127.0.0.1``, ``::1``, ``::ffff:127.0.0.1``).
+    - ``Host`` header is strictly loopback (kills DNS rebinding).
+    - ``Sec-Fetch-Site``, if present, is ``none`` (blocks cross-site/same-site
+      links, iframes, redirects, images, scripts, and fetch calls).
+    - ``Sec-Fetch-Mode``, if present, is ``navigate``.
+    - Neither ``Origin`` nor ``Referer`` is present (a desktop launcher opens
+      ``http://localhost:8937/auto-login`` directly as a top-level window).
+    """
+    if not client_ip:
+        return False
+    try:
+        addr = ipaddress.ip_address(client_ip)
+        if addr.version == 6 and addr.ipv4_mapped is not None:
+            addr = addr.ipv4_mapped
+        if not addr.is_loopback:
+            return False
+    except ValueError:
+        return False
+
+    if not is_loopback_host(host_header):
+        return False
+
+    if sec_fetch_site and sec_fetch_site.strip().lower() != "none":
+        return False
+
+    if sec_fetch_mode and sec_fetch_mode.strip().lower() != "navigate":
+        return False
+
+    if origin_header or referer_header:
+        return False
+
+    return True
+
+
 # ── Persistent Hub session store ─────────────────────────────────────────────
 
 def load_session_store(path: str) -> dict[str, float]:
