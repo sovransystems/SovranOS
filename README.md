@@ -13,8 +13,8 @@ Zero Docker · Two-drive automatic hourly & daily OS backups · Tested, one-clic
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL%203.0-blue.svg)](LICENSE)
 
 [Website](https://sovransystems.com) ·
-[Download ISO](https://downloads.sovransystems.com/Sovran_SystemsOS-1.3.0.iso) ·
-[SHA-256](https://downloads.sovransystems.com/Sovran_SystemsOS-1.3.0.iso.sha256) ·
+[Download ISO](https://downloads.sovransystems.com/Sovran_SystemsOS-1.3.1.iso) ·
+[SHA-256](https://downloads.sovransystems.com/Sovran_SystemsOS-1.3.1.iso.sha256) ·
 [Install](#install-sovranos) ·
 [Discussions](https://github.com/sovransystems/SovranOS/discussions) ·
 [Build from Source](#build-from-source)
@@ -82,23 +82,23 @@ Built-in management interface available locally on desktop and — on **Bitcoin 
 ## Install SovranOS
 
 1. **Download the ISO & checksum:**
-   [Sovran_SystemsOS-1.3.0.iso](https://downloads.sovransystems.com/Sovran_SystemsOS-1.3.0.iso) ·
-   [Sovran_SystemsOS-1.3.0.iso.sha256](https://downloads.sovransystems.com/Sovran_SystemsOS-1.3.0.iso.sha256) ·
+   [Sovran_SystemsOS-1.3.1.iso](https://downloads.sovransystems.com/Sovran_SystemsOS-1.3.1.iso) ·
+   [Sovran_SystemsOS-1.3.1.iso.sha256](https://downloads.sovransystems.com/Sovran_SystemsOS-1.3.1.iso.sha256) ·
    [`KEYS.asc`](KEYS.asc)
 2. **Verify GPG signature & SHA-256** before flashing:
    ```bash
    # Fingerprint: B5BD 1140 B813 8FD3 1665 1AB9 E60B 3271 63B3 9619
    curl -fsSL https://raw.githubusercontent.com/sovransystems/SovranOS/main/KEYS.asc | gpg --import
-   gpg --verify Sovran_SystemsOS-1.3.0.iso.sha256.asc Sovran_SystemsOS-1.3.0.iso.sha256
-   sha256sum --check Sovran_SystemsOS-1.3.0.iso.sha256
+   gpg --verify Sovran_SystemsOS-1.3.1.iso.sha256.asc Sovran_SystemsOS-1.3.1.iso.sha256
+   sha256sum --check Sovran_SystemsOS-1.3.1.iso.sha256
    ```
 3. **Flash to USB** (Balena Etcher or `dd`), boot from USB, and choose your install option in the graphical installer.
 
 <details>
 <summary><strong>macOS / Windows checksums & VM testing notes</strong></summary>
 
-- **macOS:** `shasum -a 256 Sovran_SystemsOS-1.3.0.iso`
-- **Windows:** `Get-FileHash .\Sovran_SystemsOS-1.3.0.iso -Algorithm SHA256`
+- **macOS:** `shasum -a 256 Sovran_SystemsOS-1.3.1.iso`
+- **Windows:** `Get-FileHash .\Sovran_SystemsOS-1.3.1.iso -Algorithm SHA256`
 - **VMs (QEMU/KVM, Proxmox, VirtualBox):** 8–32 GB RAM, UEFI preferred (GRUB fallback on BIOS), NAT/bridged networking. Use a 256 GB+ thin-provisioned OS disk + 2 TB second disk (or single ≥2 TB full / ≥256 GB VM-only pruned disk for Bitcoin Full Stack — see [Storage & VM Testing Guide](docs/single-drive-bitcoin-node.md)). Never put real funds on a trial VM.
 - **Hub LAN troubleshooting:** `http://sovransystemsos.local:8937` applies to Bitcoin Full Stack (`Node`) & Full Home System (`Server + Desktop`) only; wait 2–3 minutes after first boot, stay on the same LAN, and pause client VPNs.
 
