@@ -2957,7 +2957,7 @@ def _disable_support() -> bool:
 
 
 def _verify_support_removed() -> bool:
-    """Verify the support key is truly gone from the support user's authorized_keys.
+    """Verify that the support key is gone and nobody is still logged in with it.
 
     Only the privilege helper may look there. "Could not check" is not "gone".
     """
@@ -2966,7 +2966,8 @@ def _verify_support_removed() -> bool:
     client = priv_helper.get_client()
     try:
         if client is not None:
-            return client.support_session("status").get("active") is False
+            status = client.support_session("status")
+            return status.get("active") is False and not status.get("connected")
         with open(SUPPORT_USER_AUTH_KEYS, "r") as f:
             return not f.read().strip()
     except FileNotFoundError:

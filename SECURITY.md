@@ -42,7 +42,7 @@ SovranOS Hub is for a trusted local network and must not be port-forwarded to th
 
 ### Restricted support access
 
-Tech Support runs over SSH via a per-session key on the non-root `sovran-support` account (24-hour expiry, narrow `sudo` allowlist, wallet deny ACLs, logged to `/var/log/sovran-support-audit.log`). **Tech Support does not exist on Desktop Only** — no tile, no endpoints, and no `sovran-support` account.
+Tech Support runs over SSH via a per-session key on the non-root `sovran-support` account (24-hour expiry, ending a session also disconnects support, narrow `sudo` allowlist, wallet deny ACLs, logged to `/var/log/sovran-support-audit.log`). **Tech Support does not exist on Desktop Only** — no tile, no endpoints, and no `sovran-support` account.
 
 ## Out of scope & operator basics
 

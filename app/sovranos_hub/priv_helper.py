@@ -42,6 +42,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 from typing import Any, Callable
 
@@ -382,6 +383,67 @@ def _resolve_allowed_secret_path(
     return actual_real
 
 
+def _user_processes(uid: int, proc_root: str = "/proc") -> list[int]:
+    """Return the processes that run, even partly, as *uid*.
+
+    Raises ``OSError`` if the process list cannot be read.
+    """
+    pids: list[int] = []
+    for name in os.listdir(proc_root):
+        if not name.isdigit():
+            continue
+        try:
+            with open(f"{proc_root}/{name}/status", encoding="utf-8", errors="replace") as fh:
+                fields = dict(line.split(":", 1) for line in fh if ":" in line)
+        except (FileNotFoundError, ProcessLookupError):
+            continue  # Ended while we were looking.
+        # The owner of /proc/<pid> is no use here: it is root for sshd.
+        if str(uid) in fields.get("Uid", "").split() and fields.get("State", "").strip()[:1] != "Z":
+            pids.append(int(name))
+    return pids
+
+
+def _disconnect_user(
+    user: str,
+    *,
+    run_cmd: Callable[..., subprocess.CompletedProcess] = subprocess.run,
+    proc_root: str = "/proc",
+    kill: Callable[[int, int], None] = os.kill,
+    sleep: Callable[[float], None] = time.sleep,
+) -> bool:
+    """End every login and process of *user*. Returns True once none are left."""
+    try:
+        uid = pwd.getpwnam(user).pw_uid
+    except KeyError:
+        return True
+    if uid == 0:
+        return False
+    try:
+        # Ends whole logins, including commands started through sudo.
+        run_cmd(["loginctl", "terminate-user", user],
+                capture_output=True, text=True, timeout=10, check=False)
+    except (OSError, subprocess.SubprocessError):
+        pass  # The processes are ended below in any case.
+    quiet = 0
+    try:
+        for _ in range(20):
+            pids = _user_processes(uid, proc_root)
+            # Look twice: a login may have been accepted just before the key
+            # was removed.
+            quiet = 0 if pids else quiet + 1
+            if quiet == 2:
+                return True
+            for pid in pids:
+                try:
+                    kill(pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            sleep(0.25)
+    except OSError:
+        logger.warning("Could not end all processes of the support user")
+    return False
+
+
 def _atomic_write_text(
     target_path: str,
     content: str,
@@ -696,9 +758,14 @@ class PrivHelperDispatcher:
         if subaction == "status":
             try:
                 with open(support_auth_keys, "r", encoding="utf-8") as fh:
-                    return {"active": bool(fh.read().strip())}
+                    active = bool(fh.read().strip())
             except FileNotFoundError:
-                return {"active": False}
+                active = False
+            try:
+                connected = bool(_user_processes(pwd.getpwnam(support_user).pw_uid))
+            except KeyError:
+                connected = False
+            return {"active": active, "connected": connected}
 
         if subaction == "enable":
             assert ssh_key is not None
@@ -732,7 +799,11 @@ class PrivHelperDispatcher:
                     os.remove(path)
                 except FileNotFoundError:
                     pass
-            return {"ok": True}
+            # Removing the key only stops new logins.
+            return {
+                "ok": True,
+                "disconnected": _disconnect_user(support_user, run_cmd=self._run_cmd),
+            }
 
         if subaction == "lock_wallets":
             return self._op_wallet_acl({"action": "apply"})
