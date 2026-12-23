@@ -13,6 +13,9 @@
 #   - the ISO, .sha256, .sha256.asc -> $ISO_OUT_DIR
 # The repo working tree stays completely clean.
 #
+# After --upload, update-download-links.sh checks that the new files are online
+# and only then points the README download links at them.
+#
 # Environment variables (optional):
 #   ISO_OUT_DIR        - dir for the build symlink + ISO + checksum
 #                        (default: ~/Sovran-builds)
@@ -186,7 +189,8 @@ echo -e "${GREEN}Using ISO:${NC} $SRC_ISO"
 echo
 
 echo -e "${BLUE}Step 1: Copying built ISO to output dir (outside repo)...${NC}"
-cp -v "$SRC_ISO" "$ISO_PATH"
+# -f: a copy from an earlier run is read-only, like its source in the Nix store.
+cp -vf "$SRC_ISO" "$ISO_PATH"
 echo -e "  ${GREEN}✓${NC} Copied to $ISO_PATH"
 
 echo
@@ -260,6 +264,15 @@ if [ "$DO_UPLOAD" -eq 1 ]; then
         echo -e "     Set CDN_RSYNC_TARGET, CDN_RCLONE_REMOTE, or CDN_UPLOAD_CMD."
     else
         echo -e "  ${GREEN}✓${NC} Upload complete."
+
+        echo
+        echo -e "${BLUE}Step 5: Updating README download links...${NC}"
+        if ! ISO_OUT_DIR="$OUT_DIR" "$SCRIPT_DIR/update-download-links.sh" "$VERSION"; then
+            echo -e "${RED}The upload finished, but the README links were not fully updated.${NC}" >&2
+            echo -e "  Fix the problem above, then run (no need to upload again):" >&2
+            echo -e "    ./scripts/update-download-links.sh ${VERSION}" >&2
+            exit 1
+        fi
     fi
 else
     echo
@@ -272,4 +285,9 @@ else
     echo "To sign and upload to CDN + GitHub Releases, run:"
     echo "  ./scripts/upload-cdn.sh --sign --attach-release --upload"
     echo "(configure GPG_KEY_ID, CDN_RSYNC_TARGET, CDN_RCLONE_REMOTE, or CDN_UPLOAD_CMD)"
+    echo
+    echo "If you upload by hand instead, sign first with:"
+    echo "  ./scripts/sign-release.sh --attach-github"
+    echo "then upload the ISO, .sha256 and .sha256.asc, and switch the README links with:"
+    echo "  ./scripts/update-download-links.sh"
 fi

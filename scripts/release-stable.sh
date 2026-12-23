@@ -497,25 +497,9 @@ echo -e "${BLUE}Step 1: Preparing release metadata for ${TAG}...${NC}"
 # VERSION drives ISO naming.
 echo "${VERSION}" > VERSION
 
-# Update every versioned ISO filename in README.md.
-README_FILE="README.md"
-if [[ ! -f "$README_FILE" ]]; then
-    echo -e "${RED}Error: ${README_FILE} not found.${NC}" >&2
-    exit 1
-fi
-OLD_ISO_VER=$(grep -oE 'Sovran_SystemsOS-[0-9]+\.[0-9]+\.[0-9]+\.iso' "$README_FILE" \
-    | head -1 | sed 's/Sovran_SystemsOS-//; s/\.iso//')
-if [[ -z "$OLD_ISO_VER" ]]; then
-    echo -e "${RED}Error: no versioned ISO reference found in ${README_FILE}.${NC}" >&2
-    exit 1
-fi
-if [[ "$OLD_ISO_VER" != "$VERSION" ]]; then
-    sed "s/Sovran_SystemsOS-${OLD_ISO_VER}/Sovran_SystemsOS-${VERSION}/g" \
-        "$README_FILE" > "$README_FILE.tmp"
-    mv "$README_FILE.tmp" "$README_FILE"
-fi
-
-git add VERSION "$README_FILE"
+# README download links are NOT changed here: the new ISO is not online yet.
+# upload-cdn.sh --upload changes them once it is (update-download-links.sh).
+git add VERSION
 if git diff --cached --quiet; then
     echo -e "${RED}Error: release preparation produced no changes.${NC}" >&2
     exit 1
@@ -523,7 +507,7 @@ fi
 git commit -m "chore(release): prepare ${TAG}"
 RELEASE_COMMIT=$(git rev-parse HEAD)
 
-echo -e "  ${GREEN}✓${NC} VERSION and README committed"
+echo -e "  ${GREEN}✓${NC} VERSION committed"
 echo -e "  Release commit: ${CYAN}${RELEASE_COMMIT}${NC}"
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -647,8 +631,8 @@ echo
 echo "Next manual steps (recommended):"
 echo "  • Build the installer ISO:"
 echo "    nix build .#nixosConfigurations.sovran_systemsos-iso.config.system.build.isoImage"
-echo "  • Package, verify, and upload ISO to CDN:"
-echo "    ./scripts/upload-cdn.sh --upload"
+echo "  • Package, sign, and upload ISO to CDN (updates the README links when done):"
+echo "    ./scripts/upload-cdn.sh --sign --attach-release --upload"
 echo "  • Verify the ISO download and checksum from the public CDN"
 echo "  • Verify releases on both GitHub and Gitea"
 echo
