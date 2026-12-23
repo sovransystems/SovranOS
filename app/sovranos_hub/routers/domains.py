@@ -17,6 +17,7 @@ from pydantic import BaseModel
 from .. import support_ops as _support_ops
 from .. import systemctl as sysctl
 from ..ddns_update import normalise_url as _normalise_ddns_url
+from ..priv_helper import read_domain_file
 from ..security_helpers import _validate_ddns_url
 
 DOMAINS_DIR = "/var/lib/domains"
@@ -216,8 +217,7 @@ def _validate_hostname(hostname: str) -> bool:
 def _read_managed_domain(key: str) -> str | None:
     """Read the stored hostname for a managed domain key, or None if absent/empty."""
     try:
-        with open(os.path.join(DOMAINS_DIR, key), "r") as fh:
-            val = fh.read().strip()
+        val = read_domain_file(os.path.join(DOMAINS_DIR, key))
         return _normalize_hostname(val) if val else None
     except OSError:
         return None
@@ -364,8 +364,7 @@ def create_router(
         for name in known:
             path = os.path.join(DOMAINS_DIR, name)
             try:
-                with open(path, "r") as f:
-                    domains[name] = f.read().strip()
+                domains[name] = read_domain_file(path)
             except FileNotFoundError:
                 domains[name] = None
         return {"domains": domains}

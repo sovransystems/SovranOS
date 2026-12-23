@@ -15,6 +15,7 @@ from fastapi import APIRouter
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel
 
+from ..priv_helper import read_domain_file
 from ..qr_utils import (
     _generate_qr_base64,
     _generate_qr_png_bytes,
@@ -72,8 +73,7 @@ def create_router(*, validate_domain: Callable[[str], bool]) -> APIRouter:
 
     def _nwc_domain() -> str | None:
         try:
-            with open(NWC_DOMAIN_FILE, "r") as f:
-                domain = f.read(256).strip().lower()
+            domain = read_domain_file(NWC_DOMAIN_FILE).lower()
         except OSError:
             return None
         if not validate_domain(domain):

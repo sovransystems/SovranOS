@@ -1325,6 +1325,29 @@ def get_client() -> PrivHelperClient | None:
     return PrivHelperClient(sock_path)
 
 
+def read_domain_file(path: str) -> str:
+    """Return the domain saved in *path*, asking the helper if the Hub may not open it.
+
+    Computers set up by the old installer have domain files (mode 0770) that
+    only Caddy can open. Raises ``FileNotFoundError`` only if there is no file,
+    and another ``OSError`` if it cannot be read, so the two stay distinct.
+    """
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as fh:
+            return fh.read(512).strip()
+    except PermissionError:
+        client = get_client()
+        if client is None or path not in ALLOWED_SECRET_PATHS:
+            raise
+        try:
+            content = client.read_secret(path)
+        except PrivHelperError as exc:
+            raise PermissionError(f"Cannot read {path}: {exc}") from exc
+    if content is None:
+        raise FileNotFoundError(path)
+    return content[:512].strip()
+
+
 def truncate_log_or_direct(log_key: str, fallback_path: str) -> None:
     """Truncate a Hub log via the privilege helper when active, else directly."""
     client = get_client()

@@ -376,9 +376,9 @@
         '<div class="sysnote-desc">' + noRouterDesc + '</div></div>' +
         '</div>';
     } else {
-      html += '<div class="sysmodal-card" id="sys-ports-card" style="display:none">' +
+      html += '<div class="sysmodal-card">' +
         '<div class="sysmodal-card-title">' + icon("g-wifi") + 'Router</div>' +
-        '<div id="sys-ports-status"><div class="sysfineprint">Checking…</div></div>' +
+        '<div id="sys-ports-status"></div>' +
         '</div>';
     }
 
@@ -393,33 +393,25 @@
     $sysBody.innerHTML = html;
     $sysModal.classList.add("open");
 
-    /* Poll the first configured domain service and reduce its diagnostics
-       to one verdict: the ports are open or they are not. */
-    var portsCard = document.getElementById("sys-ports-card");
-    var portsEl = document.getElementById("sys-ports-status");
-    var units = DOMAIN_UNITS.filter(function (u) {
-      return c.services.some(function (s) { return s.unit === u && s.enabled; });
-    });
-    if (!units.length || !portsCard || !portsEl) return;
-    portsCard.style.display = "";
+    renderPorts();
+  }
 
-    apiFetch("/api/service-detail/" + encodeURIComponent(units[0]))
-      .then(function (data) {
-        var steps = (data && data.domain_check_steps) || [];
-        var portsStep = null;
-        steps.forEach(function (s) {
-          if (Number(s.step) === 3 || /ports?\s*80/i.test(s.label || "")) portsStep = s;
-        });
-        if (!portsStep) { portsCard.style.display = "none"; return; }
-        if (portsStep.status === "ok") {
-          portsEl.innerHTML = '<div class="svc-detail-status" style="font-size:0.92rem"><span class="status-dot active"></span>Ports 80 and 443 are open</div>';
-        } else {
-          portsEl.innerHTML = '<div class="svc-detail-status" style="font-size:0.92rem"><span class="status-dot failed"></span>Ports 80 and 443 are not open</div>';
-        }
-      })
-      .catch(function () {
-        portsCard.style.display = "none";
-      });
+  /* All domain services share the ports, so one that answers settles it.
+     "Not open" needs a failed check: no answer yet, or no domain, is not one. */
+  function portsVerdict(services) {
+    var seen = {};
+    services.forEach(function (s) { if (s.enabled) seen[s.domain_reachability] = true; });
+    if (seen.reachable) return { dot: "active", text: "Ports 80 and 443 are open" };
+    if (seen.checking) return { dot: "checking-reachability", text: "Checking ports 80 and 443…" };
+    if (seen.unreachable) return { dot: "failed", text: "Ports 80 and 443 are not open" };
+    return { dot: "disabled", text: "Add a domain to one of your services to check your ports" };
+  }
+
+  function renderPorts() {
+    var el = document.getElementById("sys-ports-status");
+    if (!el) return;
+    var v = portsVerdict(visibleServices());
+    el.innerHTML = '<div class="svc-detail-status" style="font-size:0.92rem"><span class="status-dot ' + v.dot + '"></span>' + v.text + '</div>';
   }
 
   function closeSystemsModal() {
@@ -443,6 +435,7 @@
     renderNav();
     updateWelcomeMeta();
     renderWidgets();
+    renderPorts();
     applyFilter();
   };
 

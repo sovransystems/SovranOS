@@ -38,6 +38,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from .config import load_config, load_versions
 from . import systemctl as sysctl
 from . import system_password as sp
+from .priv_helper import read_domain_file
 from .qr_utils import (
     _generate_qr_base64,
     _generate_qr_png_bytes,
@@ -3436,8 +3437,7 @@ async def _background_domain_reachability_checker():
                     continue
                 domain_path = os.path.join(DOMAINS_DIR, domain_key)
                 try:
-                    with open(domain_path, "r") as f:
-                        domain = f.read(512).strip()
+                    domain = read_domain_file(domain_path)
                     if domain:
                         domains_to_check.append(domain)
                 except OSError:

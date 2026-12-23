@@ -72,6 +72,8 @@ in
 
   systemd.tmpfiles.rules = [
     "d /var/lib/domains 0755 caddy root -"
+    # The old installer made these files 0770, which hides them from the Hub.
+    "z /var/lib/domains/* 0644 - - -"
   ];
 
   # Override ExecStart + ExecReload to point at the runtime-generated Caddyfile
