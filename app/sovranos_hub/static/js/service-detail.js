@@ -346,6 +346,13 @@ function _nwcRenderWalletState() {
     return;
   }
 
+  // Nothing is known about the wallets or the domain after a failed load.
+  if (state.loadFailed) {
+    host.innerHTML = html + '<div class="matrix-form-actions"><button class="matrix-form-back" id="nwc-refresh-btn">↻ Refresh</button></div>';
+    document.getElementById("nwc-refresh-btn").addEventListener("click", _nwcRefreshWallets);
+    return;
+  }
+
   var canCreate = !!state.domain && !state.busy;
   var walletCount = (state.wallets || []).length;
   html += '<div class="nwc-toolbar">' +
@@ -472,12 +479,15 @@ async function _nwcRefreshWallets() {
     var payload = await apiFetch("/api/nwc/wallets");
     _nwcModalState.wallets = Array.isArray(payload.wallets) ? payload.wallets : [];
     _nwcModalState.domain = payload.domain || null;
+    if (_nwcModalState.loadFailed) _nwcClearMessage();
+    _nwcModalState.loadFailed = false;
     if (_nwcModalState.view !== "create" && _nwcModalState.view !== "created" && _nwcModalState.view !== "share") {
       _nwcModalState.view = _nwcModalState.wallets.length > 0 ? "list" : "empty";
     }
     _nwcRenderWalletState();
   } catch (err) {
     _nwcSetMessage("error", (err && err.message) ? err.message : "Could not load wallet connections.");
+    _nwcModalState.loadFailed = true;
     _nwcRenderWalletState();
   }
 }
