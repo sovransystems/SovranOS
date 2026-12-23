@@ -487,6 +487,7 @@ class PrivHelperDispatcher:
             "write_role_state": self._op_write_role_state,
             "password_migration": self._op_password_migration,
             "wallet_acl": self._op_wallet_acl,
+            "detect_backup_drives": self._op_detect_backup_drives,
             "eject_backup_drive": self._op_eject_backup_drive,
             "get_firewall_ports": self._op_get_firewall_ports,
             "get_bitcoin_sync": self._op_get_bitcoin_sync,
@@ -794,6 +795,14 @@ class PrivHelperDispatcher:
             if proc.returncode != 0:
                 ok = False
         return {"ok": ok, "paths": existing}
+
+    def _op_detect_backup_drives(self, _params: dict[str, Any]) -> dict[str, Any]:
+        from . import backup_ops
+
+        media_root = os.path.join(
+            self.secret_root_prefix or "/", backup_ops.MEDIA_ROOT.lstrip("/")
+        )
+        return {"drives": backup_ops.detect_external_drives(media_root)}
 
     def _op_eject_backup_drive(self, params: dict[str, Any]) -> dict[str, Any]:
         target = params.get("target")
@@ -1340,6 +1349,9 @@ class PrivHelperClient:
     def wallet_acl(self, action: str) -> bool:
         res = self.call("wallet_acl", {"action": action})
         return bool(res.get("ok"))
+
+    def detect_backup_drives(self) -> list[dict[str, Any]]:
+        return list(self.call("detect_backup_drives").get("drives") or [])
 
     def eject_backup_drive(self, target: str) -> dict[str, Any]:
         return self.call("eject_backup_drive", {"target": target})

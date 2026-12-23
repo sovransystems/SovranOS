@@ -2096,7 +2096,17 @@ def _is_supported_backup_fstype(path: str, fstype: str) -> bool:
 
 def _detect_external_drives() -> list[dict]:
     """Scan for mounted external USB drives."""
-    return _backup_ops.detect_external_drives()
+    from . import priv_helper
+
+    client = priv_helper.get_client()
+    if client is None:
+        return _backup_ops.detect_external_drives()
+    # /run/media/<user> is open only to root and that desktop user.
+    try:
+        return client.detect_backup_drives()
+    except (OSError, priv_helper.PrivHelperError):
+        logger.warning("Could not look for external backup drives", exc_info=True)
+        return []
 
 
 def _read_backup_target() -> str:
