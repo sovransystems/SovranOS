@@ -81,7 +81,7 @@ async def api_support_enable(req: SupportEnableRequest):
 
 @router.post("/api/support/disable")
 async def api_support_disable():
-    """Remove the Sovran support SSH key and end the session."""
+    """Remove the Sovran support SSH key and disconnect support."""
     _require_support_role()
     loop = asyncio.get_event_loop()
     ok = await loop.run_in_executor(None, _srv._disable_support)

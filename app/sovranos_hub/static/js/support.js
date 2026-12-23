@@ -222,9 +222,9 @@ function renderSupportActive(status) {
     '</div>',
     walletSection,
     '<button class="btn support-btn-disable" id="btn-support-disable-sshd">End Session &amp; Disable SSH</button>',
-    '<p class="support-fine-print">Removes the support key, re-locks wallet access, and turns SSH off — a full return to the default secure state.</p>',
+    '<p class="support-fine-print">Disconnects support, removes the support key, re-locks wallet access, and turns SSH off — a full return to the default secure state.</p>',
     '<button class="btn support-btn-auditlog" id="btn-support-disable">End Support Session only (keep SSH on)</button>',
-    '<p class="support-fine-print">Removes the support key and re-locks wallet access, but leaves SSH enabled so you can keep using it yourself.</p>',
+    '<p class="support-fine-print">Disconnects support, removes the support key and re-locks wallet access, but leaves SSH enabled so you can keep using it yourself.</p>',
     '<button class="btn support-btn-auditlog" id="btn-support-audit">View Audit Log</button>',
     '</div>',
     '<div id="support-audit-container" class="support-audit-container" style="display:none;"></div>',
@@ -249,7 +249,7 @@ function renderSupportRemoved(verified) {
   stopSupportTimer();
   stopWalletUnlockTimer();
   var icon = verified ? "✅" : "⚠️";
-  var msg = verified ? "The Sovran Systems SSH key has been completely removed from your machine. We no longer have any access." : "The key removal was requested, but we could not confirm it. Click Disable SSH below: the key cannot be used while SSH is off.";
+  var msg = verified ? "Support has been disconnected and the Sovran Systems SSH key has been completely removed from your machine. We no longer have any access." : "We could not confirm that support access has fully ended. To be sure, click Disable SSH below, then restart your computer.";
   var vclass = verified ? "verified-gone" : "verify-warning";
   var vlabel = verified ? "✓ Removed — No access" : "⚠ Not confirmed";
   $supportBody.innerHTML = [
