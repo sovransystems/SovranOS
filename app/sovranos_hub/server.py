@@ -2313,10 +2313,29 @@ def _read_hub_overrides() -> tuple[dict, str | None, str | None, str | None]:
 
 def _write_hub_overrides(features: dict, nostr_pubkey: str | None, timezone: str | None = None, locale: str | None = None) -> None:
     """Write the Hub Managed section inside custom.nix."""
+    clean_features = {
+        feat_id: bool(enabled)
+        for feat_id, enabled in features.items()
+        if feat_id not in DEPRECATED_FEATURE_IDS
+    }
+
+    # When the privilege helper is active and targeting the system custom.nix,
+    # delegate structured, allowlist-validated rendering across the root
+    # boundary so the web process can never supply arbitrary Nix code.
+    from . import priv_helper
+
+    client = priv_helper.get_client()
+    if client is not None and CUSTOM_NIX == "/etc/nixos/custom.nix":
+        client.write_hub_overrides(
+            features=clean_features,
+            nostr_pubkey=nostr_pubkey,
+            timezone=timezone,
+            locale=locale,
+        )
+        return
+
     lines = []
-    for feat_id, enabled in features.items():
-        if feat_id in DEPRECATED_FEATURE_IDS:
-            continue
+    for feat_id, enabled in clean_features.items():
         val = "true" if enabled else "false"
         if feat_id == "btcpay-web":
             lines.append(f"  sovran_systemsOS.web.btcpayserver = lib.mkForce {val};")
@@ -2355,15 +2374,6 @@ def _write_hub_overrides(features: dict, nostr_pubkey: str | None, timezone: str
         if last_brace == -1:
             return
         content = content[:last_brace] + "\n" + hub_block + content[last_brace:]
-
-    # When the privilege helper is active and targeting the system custom.nix,
-    # delegate the atomic write across the root boundary.
-    from . import priv_helper
-
-    client = priv_helper.get_client()
-    if client is not None and CUSTOM_NIX == "/etc/nixos/custom.nix":
-        client.write_custom_nix(content)
-        return
 
     # Atomic write: write to a temp file next to custom.nix then rename so the
     # file is never left in a partially-written state if the process is killed.
