@@ -140,7 +140,10 @@ EOF
         # Recycle pooled connections less often (fewer reconnects).
         txn_limit = 10000;
         args = {
-          host = "localhost";
+          # Authenticate over the local Unix socket via PostgreSQL peer auth
+          # (OS user matrix-synapse == DB role matrix-synapse) instead of
+          # passwordless TCP loopback.
+          host = "/run/postgresql";
           database = "matrix-synapse";
           user = "matrix-synapse";
           cp_min = 5;
