@@ -92,7 +92,11 @@ async def api_support_disable():
         raise HTTPException(status_code=500, detail="Failed to disable support access")
 
     verified = await loop.run_in_executor(None, _srv._verify_support_removed)
-    return {"ok": True, "verified": verified, "message": "Support access removed and verified"}
+    message = (
+        "Support access removed and verified" if verified
+        else "Support access removal was requested but could not be verified"
+    )
+    return {"ok": True, "verified": verified, "message": message}
 
 
 class WalletUnlockRequest(BaseModel):

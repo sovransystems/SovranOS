@@ -2862,14 +2862,23 @@ def _disable_support() -> bool:
 
 
 def _verify_support_removed() -> bool:
-    """Verify the support key is truly gone from the support user's authorized_keys."""
+    """Verify the support key is truly gone from the support user's authorized_keys.
+
+    Only the privilege helper may look there. "Could not check" is not "gone".
+    """
+    from . import priv_helper
+
+    client = priv_helper.get_client()
     try:
+        if client is not None:
+            return client.support_session("status").get("active") is False
         with open(SUPPORT_USER_AUTH_KEYS, "r") as f:
-            if f.read().strip():
-                return False
-    except OSError:
-        pass
-    return True
+            return not f.read().strip()
+    except FileNotFoundError:
+        # With a helper this means its socket is gone, so nothing was checked.
+        return client is None
+    except (OSError, priv_helper.PrivHelperError):
+        return False
 
 
 def _revoke_support_for_sshd_disable() -> bool:

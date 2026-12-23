@@ -247,9 +247,9 @@ function renderSupportRemoved(verified) {
   stopSupportTimer();
   stopWalletUnlockTimer();
   var icon = verified ? "✅" : "⚠️";
-  var msg = verified ? "The Sovran Systems SSH key has been completely removed from your machine. We no longer have any access." : "The key removal was requested but could not be fully verified. Please reboot to ensure it is gone.";
+  var msg = verified ? "The Sovran Systems SSH key has been completely removed from your machine. We no longer have any access." : "The key removal was requested, but we could not confirm it. Click Disable SSH below: the key cannot be used while SSH is off.";
   var vclass = verified ? "verified-gone" : "verify-warning";
-  var vlabel = verified ? "✓ Removed — No access" : "⚠ Verify by rebooting";
+  var vlabel = verified ? "✓ Removed — No access" : "⚠ Not confirmed";
   $supportBody.innerHTML = [
     '<div class="support-section">',
     '<div class="support-icon-big">' + icon + '</div>',
