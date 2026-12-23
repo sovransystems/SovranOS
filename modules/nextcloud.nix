@@ -39,22 +39,22 @@ lib.mkIf config.sovran_systemsOS.services.nextcloud {
 
       if [ ! -f "$SECRET_FILE" ]; then
         mkdir -p /var/lib/secrets
-        pwgen -s 64 1 > "$SECRET_FILE"
+        (
+          umask 077
+          pwgen -s 64 1 > "$SECRET_FILE"
+        )
         chmod 600 "$SECRET_FILE"
       fi
 
       DB_PASS=$(cat "$SECRET_FILE")
 
-      psql -U postgres <<SQL
-        DO \$\$
-        BEGIN
-          IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'ncusr') THEN
-            CREATE ROLE "ncusr" WITH LOGIN PASSWORD '$DB_PASS';
+      psql -U postgres -v ON_ERROR_STOP=1 -v db_pass="$DB_PASS" <<'SQL'
+        SELECT CASE
+          WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ncusr')
+            THEN format('ALTER ROLE %I WITH LOGIN PASSWORD %L', 'ncusr', :'db_pass')
           ELSE
-            ALTER ROLE "ncusr" WITH LOGIN PASSWORD '$DB_PASS';
-          END IF;
-        END
-        \$\$;
+            format('CREATE ROLE %I WITH LOGIN PASSWORD %L', 'ncusr', :'db_pass')
+        END \gexec
       SQL
 
       if ! psql -U postgres -lqt | cut -d \| -f 1 | grep -qw "nextclouddb"; then
@@ -114,12 +114,21 @@ lib.mkIf config.sovran_systemsOS.services.nextcloud {
       if [ ! -f "$INSTALL_DIR/occ" ]; then
           echo "Downloading Nextcloud..."
           TEMP_DIR=$(mktemp -d)
-          curl -L -o "$TEMP_DIR/nextcloud.zip" "https://download.nextcloud.com/server/releases/latest.zip"
+          trap 'rm -rf "$TEMP_DIR"' EXIT
+          curl -fsSL --proto '=https' --tlsv1.2 -o "$TEMP_DIR/nextcloud.zip" "https://download.nextcloud.com/server/releases/latest.zip"
+          curl -fsSL --proto '=https' --tlsv1.2 -o "$TEMP_DIR/nextcloud.zip.sha256" "https://download.nextcloud.com/server/releases/latest.zip.sha256"
+          EXPECTED_SHA256=$(cut -d' ' -f1 < "$TEMP_DIR/nextcloud.zip.sha256" | tr -d ' \t\r\n')
+          if ! printf '%s' "$EXPECTED_SHA256" | grep -Eq '^[0-9a-fA-F]{64}$'; then
+              echo "ERROR: Invalid Nextcloud SHA-256 checksum format" >&2
+              exit 1
+          fi
+          printf '%s  %s\n' "$EXPECTED_SHA256" "$TEMP_DIR/nextcloud.zip" | sha256sum -c -
           unzip -q "$TEMP_DIR/nextcloud.zip" -d "$TEMP_DIR"
           mkdir -p "$INSTALL_DIR"
           cp -a "$TEMP_DIR/nextcloud/." "$INSTALL_DIR/"
           rm -rf "$TEMP_DIR"
-          echo "Download complete."
+          trap - EXIT
+          echo "Download and checksum verification complete."
       fi
 
       chown -R caddy:php "$INSTALL_DIR"
@@ -136,7 +145,8 @@ lib.mkIf config.sovran_systemsOS.services.nextcloud {
 
       echo "Waiting for PostgreSQL..."
       for i in $(seq 1 30); do
-          if /run/wrappers/bin/su -s /bin/sh caddy -c "php -r \"new PDO('pgsql:host=$DB_HOST;dbname=$DB_NAME', '$DB_USER', '$DB_PASS');\"" 2>/dev/null; then
+          if DB_HOST="$DB_HOST" DB_NAME="$DB_NAME" DB_USER="$DB_USER" DB_PASS="$DB_PASS" \
+              runuser -u caddy -- php -r 'new PDO("pgsql:host=" . getenv("DB_HOST") . ";dbname=" . getenv("DB_NAME"), getenv("DB_USER"), getenv("DB_PASS"));' 2>/dev/null; then
               echo "Database ready."
               break
           fi
@@ -144,75 +154,62 @@ lib.mkIf config.sovran_systemsOS.services.nextcloud {
       done
 
       echo "Running Nextcloud installation..."
-      /run/wrappers/bin/su -s /bin/sh caddy -c "
-        php $INSTALL_DIR/occ maintenance:install \
-          --database 'pgsql' \
-          --database-name '$DB_NAME' \
-          --database-user '$DB_USER' \
-          --database-pass '$DB_PASS' \
-          --database-host '$DB_HOST' \
-          --admin-user '$ADMIN_USER' \
-          --admin-pass '$ADMIN_PASS' \
-          --data-dir '$DATA_DIR'
-      "
+      runuser -u caddy -- php "$INSTALL_DIR/occ" maintenance:install \
+        --database pgsql \
+        --database-name "$DB_NAME" \
+        --database-user "$DB_USER" \
+        --database-pass "$DB_PASS" \
+        --database-host "$DB_HOST" \
+        --admin-user "$ADMIN_USER" \
+        --admin-pass "$ADMIN_PASS" \
+        --data-dir "$DATA_DIR"
 
-      /run/wrappers/bin/su -s /bin/sh caddy -c "
-        php $INSTALL_DIR/occ config:system:set trusted_domains 0 --value='$DOMAIN'
-        php $INSTALL_DIR/occ config:system:set overwrite.cli.url --value='https://$DOMAIN'
-        php $INSTALL_DIR/occ config:system:set overwritehost --value='$DOMAIN'
-        php $INSTALL_DIR/occ config:system:set overwriteprotocol --value='https'
-      "
+      runuser -u caddy -- php "$INSTALL_DIR/occ" config:system:set trusted_domains 0 --value="$DOMAIN"
+      runuser -u caddy -- php "$INSTALL_DIR/occ" config:system:set overwrite.cli.url --value="https://$DOMAIN"
+      runuser -u caddy -- php "$INSTALL_DIR/occ" config:system:set overwritehost --value="$DOMAIN"
+      runuser -u caddy -- php "$INSTALL_DIR/occ" config:system:set overwriteprotocol --value="https"
 
-      /run/wrappers/bin/su -s /bin/sh caddy -c "
-        php $INSTALL_DIR/occ config:system:set trusted_proxies 0 --value='127.0.0.1'
-        php $INSTALL_DIR/occ config:system:set trusted_proxies 1 --value='::1'
-        php $INSTALL_DIR/occ config:system:set forwarded_for_headers 0 --value='HTTP_X_FORWARDED_FOR'
-        php $INSTALL_DIR/occ config:system:set default_phone_region --value='US'
-        php $INSTALL_DIR/occ config:system:set maintenance_window_start --type=integer --value=1
-        php $INSTALL_DIR/occ config:system:set memcache.local --value='\OC\Memcache\APCu'
-        php $INSTALL_DIR/occ config:system:set memcache.distributed --value='\OC\Memcache\Redis'
-        php $INSTALL_DIR/occ config:system:set memcache.locking --value='\OC\Memcache\Redis'
-        php $INSTALL_DIR/occ config:system:set redis host --value='127.0.0.1'
-        php $INSTALL_DIR/occ config:system:set redis port --type=integer --value=6379
-        php $INSTALL_DIR/occ config:system:set redis timeout --value='1.5'
-        php $INSTALL_DIR/occ config:system:set server_id --value='$SERVER_ID'
-        php $INSTALL_DIR/occ background:cron
-      "
+      runuser -u caddy -- php "$INSTALL_DIR/occ" config:system:set trusted_proxies 0 --value="127.0.0.1"
+      runuser -u caddy -- php "$INSTALL_DIR/occ" config:system:set trusted_proxies 1 --value="::1"
+      runuser -u caddy -- php "$INSTALL_DIR/occ" config:system:set forwarded_for_headers 0 --value="HTTP_X_FORWARDED_FOR"
+      runuser -u caddy -- php "$INSTALL_DIR/occ" config:system:set default_phone_region --value="US"
+      runuser -u caddy -- php "$INSTALL_DIR/occ" config:system:set maintenance_window_start --type=integer --value=1
+      runuser -u caddy -- php "$INSTALL_DIR/occ" config:system:set memcache.local --value='\OC\Memcache\APCu'
+      runuser -u caddy -- php "$INSTALL_DIR/occ" config:system:set memcache.distributed --value='\OC\Memcache\Redis'
+      runuser -u caddy -- php "$INSTALL_DIR/occ" config:system:set memcache.locking --value='\OC\Memcache\Redis'
+      runuser -u caddy -- php "$INSTALL_DIR/occ" config:system:set redis host --value="127.0.0.1"
+      runuser -u caddy -- php "$INSTALL_DIR/occ" config:system:set redis port --type=integer --value=6379
+      runuser -u caddy -- php "$INSTALL_DIR/occ" config:system:set redis timeout --value="1.5"
+      runuser -u caddy -- php "$INSTALL_DIR/occ" config:system:set server_id --value="$SERVER_ID"
+      runuser -u caddy -- php "$INSTALL_DIR/occ" background:cron
 
-      /run/wrappers/bin/su -s /bin/sh caddy -c "
-        php $INSTALL_DIR/occ integrity:check-core
-        php $INSTALL_DIR/occ maintenance:repair
-        php $INSTALL_DIR/occ db:add-missing-indices
-        php $INSTALL_DIR/occ db:add-missing-columns
-        php $INSTALL_DIR/occ db:add-missing-primary-keys
-        php $INSTALL_DIR/occ maintenance:repair --include-expensive
-        # AppAPI deploy daemon warnings are avoided by disabling app_api when present.
-        if php $INSTALL_DIR/occ app:info app_api >/dev/null 2>&1; then
-          php $INSTALL_DIR/occ app:disable app_api
-        fi
-      "
+      runuser -u caddy -- php "$INSTALL_DIR/occ" integrity:check-core
+      runuser -u caddy -- php "$INSTALL_DIR/occ" maintenance:repair
+      runuser -u caddy -- php "$INSTALL_DIR/occ" db:add-missing-indices
+      runuser -u caddy -- php "$INSTALL_DIR/occ" db:add-missing-columns
+      runuser -u caddy -- php "$INSTALL_DIR/occ" db:add-missing-primary-keys
+      runuser -u caddy -- php "$INSTALL_DIR/occ" maintenance:repair --include-expensive
+      # AppAPI deploy daemon warnings are avoided by disabling app_api when present.
+      if runuser -u caddy -- php "$INSTALL_DIR/occ" app:info app_api >/dev/null 2>&1; then
+        runuser -u caddy -- php "$INSTALL_DIR/occ" app:disable app_api
+      fi
 
-      /run/wrappers/bin/su -s /bin/sh caddy -c "
-        php $INSTALL_DIR/occ app:install calendar || true
-        php $INSTALL_DIR/occ app:install contacts || true
-        php $INSTALL_DIR/occ app:install tasks || true
-        php $INSTALL_DIR/occ app:install notes || true
-        php $INSTALL_DIR/occ app:install deck || true
-        php $INSTALL_DIR/occ app:enable calendar || true
-        php $INSTALL_DIR/occ app:enable contacts || true
-        php $INSTALL_DIR/occ app:enable tasks || true
-        php $INSTALL_DIR/occ app:enable notes || true
-        php $INSTALL_DIR/occ app:enable deck || true
-      "
+      for app in calendar contacts tasks notes deck; do
+        runuser -u caddy -- php "$INSTALL_DIR/occ" app:install "$app" || true
+        runuser -u caddy -- php "$INSTALL_DIR/occ" app:enable "$app" || true
+      done
 
       CREDS_FILE="/var/lib/secrets/nextcloud-admin"
-      cat > "$CREDS_FILE" << CREDS
+      (
+        umask 077
+        cat > "$CREDS_FILE" << CREDS
 Nextcloud Admin Credentials
 ═══════════════════════════
 URL:      https://$DOMAIN/
 Username: $ADMIN_USER
 Password: $ADMIN_PASS
 CREDS
+      )
       chmod 600 "$CREDS_FILE"
 
       echo ""

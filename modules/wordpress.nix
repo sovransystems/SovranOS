@@ -19,7 +19,7 @@ lib.mkIf config.sovran_systemsOS.services.wordpress {
       Type = "oneshot";
       RemainAfterExit = true;
     };
-    path = [ config.services.mysql.package pkgs.pwgen pkgs.coreutils ];
+    path = [ config.services.mysql.package pkgs.pwgen pkgs.coreutils pkgs.gnused ];
     script = ''
       set -euo pipefail
 
@@ -27,16 +27,20 @@ lib.mkIf config.sovran_systemsOS.services.wordpress {
 
       if [ ! -f "$SECRET_FILE" ]; then
         mkdir -p /var/lib/secrets
-        pwgen -s 64 1 > "$SECRET_FILE"
+        (
+          umask 077
+          pwgen -s 64 1 > "$SECRET_FILE"
+        )
         chmod 600 "$SECRET_FILE"
       fi
 
       DB_PASS=$(cat "$SECRET_FILE")
+      DB_PASS_SQL=$(printf '%s' "$DB_PASS" | sed "s/'/&&/g")
 
       mysql -u root <<SQL
         CREATE DATABASE IF NOT EXISTS wordpressdb;
-        CREATE USER IF NOT EXISTS 'wpusr'@'localhost' IDENTIFIED BY '$DB_PASS';
-        ALTER USER 'wpusr'@'localhost' IDENTIFIED BY '$DB_PASS';
+        CREATE USER IF NOT EXISTS 'wpusr'@'localhost' IDENTIFIED BY '$DB_PASS_SQL';
+        ALTER USER 'wpusr'@'localhost' IDENTIFIED BY '$DB_PASS_SQL';
         GRANT ALL ON wordpressdb.* TO 'wpusr'@'localhost';
         FLUSH PRIVILEGES;
       SQL
@@ -86,12 +90,21 @@ lib.mkIf config.sovran_systemsOS.services.wordpress {
       if [ ! -f "$INSTALL_DIR/wp-includes/version.php" ]; then
           echo "Downloading WordPress..."
           TEMP_DIR=$(mktemp -d)
-          curl -L -o "$TEMP_DIR/wordpress.zip" "https://wordpress.org/latest.zip"
+          trap 'rm -rf "$TEMP_DIR"' EXIT
+          curl -fsSL --proto '=https' --tlsv1.2 -o "$TEMP_DIR/wordpress.zip" "https://wordpress.org/latest.zip"
+          curl -fsSL --proto '=https' --tlsv1.2 -o "$TEMP_DIR/wordpress.zip.sha1" "https://wordpress.org/latest.zip.sha1"
+          EXPECTED_SHA1=$(tr -d ' \t\r\n' < "$TEMP_DIR/wordpress.zip.sha1")
+          if ! printf '%s' "$EXPECTED_SHA1" | grep -Eq '^[0-9a-fA-F]{40}$'; then
+              echo "ERROR: Invalid WordPress SHA-1 checksum format" >&2
+              exit 1
+          fi
+          printf '%s  %s\n' "$EXPECTED_SHA1" "$TEMP_DIR/wordpress.zip" | sha1sum -c -
           unzip -q "$TEMP_DIR/wordpress.zip" -d "$TEMP_DIR"
           mkdir -p "$INSTALL_DIR"
           cp -a "$TEMP_DIR/wordpress/"* "$INSTALL_DIR/"
           rm -rf "$TEMP_DIR"
-          echo "Download complete."
+          trap - EXIT
+          echo "Download and checksum verification complete."
       fi
 
       chown -R caddy:php "$INSTALL_DIR"
@@ -99,52 +112,51 @@ lib.mkIf config.sovran_systemsOS.services.wordpress {
       find "$INSTALL_DIR" -type f -exec chmod 640 {} \;
       chmod -R 770 "$INSTALL_DIR/wp-content"
 
-      echo "Generating wp-config.php..."
+      echo "Verifying WordPress core file checksums..."
       cd "$INSTALL_DIR"
-      /run/wrappers/bin/su -s /bin/sh caddy -c "
-        wp config create \
-          --dbname='$DB_NAME' \
-          --dbuser='$DB_USER' \
-          --dbpass='$DB_PASS' \
-          --dbhost='$DB_HOST' \
-          --skip-check
-      "
+      runuser -u caddy -- wp core verify-checksums --path="$INSTALL_DIR"
+
+      echo "Generating wp-config.php..."
+      runuser -u caddy -- wp config create \
+        --path="$INSTALL_DIR" \
+        --dbname="$DB_NAME" \
+        --dbuser="$DB_USER" \
+        --dbpass="$DB_PASS" \
+        --dbhost="$DB_HOST" \
+        --skip-check
 
       echo "Waiting for database..."
       for i in $(seq 1 30); do
-          if /run/wrappers/bin/su -s /bin/sh caddy -c "wp db check" 2>/dev/null; then
+          if runuser -u caddy -- wp db check --path="$INSTALL_DIR" 2>/dev/null; then
               break
           fi
           sleep 2
       done
 
       echo "Running WordPress core install..."
-      /run/wrappers/bin/su -s /bin/sh caddy -c "
-        wp core install \
-          --url='https://$DOMAIN' \
-          --title='SovranOS' \
-          --admin_user='$ADMIN_USER' \
-          --admin_password='$ADMIN_PASS' \
-          --admin_email='$ADMIN_EMAIL' \
-          --skip-email
-      "
+      runuser -u caddy -- wp core install \
+        --path="$INSTALL_DIR" \
+        --url="https://$DOMAIN" \
+        --title="SovranOS" \
+        --admin_user="$ADMIN_USER" \
+        --admin_password="$ADMIN_PASS" \
+        --admin_email="$ADMIN_EMAIL" \
+        --skip-email
 
-      /run/wrappers/bin/su -s /bin/sh caddy -c "
-        wp option update blogdescription 'Powered by SovranOS'
-        wp option update permalink_structure '/%postname%/'
-        wp option update default_ping_status 'closed'
-        wp option update default_comment_status 'closed'
-        wp rewrite flush
-      "
+      runuser -u caddy -- wp option update blogdescription "Powered by SovranOS" --path="$INSTALL_DIR"
+      runuser -u caddy -- wp option update permalink_structure "/%postname%/" --path="$INSTALL_DIR"
+      runuser -u caddy -- wp option update default_ping_status "closed" --path="$INSTALL_DIR"
+      runuser -u caddy -- wp option update default_comment_status "closed" --path="$INSTALL_DIR"
+      runuser -u caddy -- wp rewrite flush --path="$INSTALL_DIR"
 
-      /run/wrappers/bin/su -s /bin/sh caddy -c "
-        wp config set DISALLOW_FILE_EDIT true --raw
-        wp config set WP_AUTO_UPDATE_CORE true --raw
-        wp config set FORCE_SSL_ADMIN true --raw
-      "
+      runuser -u caddy -- wp config set DISALLOW_FILE_EDIT true --raw --path="$INSTALL_DIR"
+      runuser -u caddy -- wp config set WP_AUTO_UPDATE_CORE true --raw --path="$INSTALL_DIR"
+      runuser -u caddy -- wp config set FORCE_SSL_ADMIN true --raw --path="$INSTALL_DIR"
 
       CREDS_FILE="/var/lib/secrets/wordpress-admin"
-      cat > "$CREDS_FILE" << CREDS
+      (
+        umask 077
+        cat > "$CREDS_FILE" << CREDS
 WordPress Admin Credentials
 ═══════════════════════════
 URL:      https://$DOMAIN/wp-admin/
@@ -152,6 +164,7 @@ Username: $ADMIN_USER
 Password: $ADMIN_PASS
 Email:    $ADMIN_EMAIL
 CREDS
+      )
       chmod 600 "$CREDS_FILE"
 
       echo ""
