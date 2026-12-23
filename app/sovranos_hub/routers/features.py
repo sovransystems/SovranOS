@@ -10,6 +10,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from ..priv_helper import read_domain_file
 from ..security_helpers import _hex_to_npub, _nostr_key_to_hex
 from .domains import _run_njalla_ddns
 
@@ -57,8 +58,7 @@ async def api_features():
         if domain_name:
             domain_path = os.path.join(_srv.DOMAINS_DIR, domain_name)
             try:
-                with open(domain_path, "r") as f:
-                    domain_configured = bool(f.read(256).strip())
+                domain_configured = bool(read_domain_file(domain_path))
             except OSError:
                 domain_configured = False
 

@@ -13,6 +13,8 @@ import urllib.request
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from ..priv_helper import read_domain_file
+
 logger = logging.getLogger(__name__)
 
 MATRIX_HUB_ADMIN_FILE = "/var/lib/secrets/matrix-hub-admin"
@@ -182,8 +184,7 @@ async def api_matrix_create_user(req: MatrixCreateUserRequest):
         raise HTTPException(status_code=400, detail="Password must not be empty.")
 
     try:
-        with open(MATRIX_DOMAINS_FILE, "r") as f:
-            domain = f.read().strip()
+        domain = read_domain_file(MATRIX_DOMAINS_FILE)
     except FileNotFoundError:
         raise HTTPException(status_code=500, detail="Matrix domain not configured.")
 
@@ -211,8 +212,7 @@ async def api_matrix_change_password(req: MatrixChangePasswordRequest):
         raise HTTPException(status_code=400, detail="New password must not be empty.")
 
     try:
-        with open(MATRIX_DOMAINS_FILE, "r") as f:
-            domain = f.read().strip()
+        domain = read_domain_file(MATRIX_DOMAINS_FILE)
     except FileNotFoundError:
         raise HTTPException(status_code=500, detail="Matrix domain not configured.")
 

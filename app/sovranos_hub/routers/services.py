@@ -12,6 +12,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
 
 from .. import systemctl as sysctl
+from ..priv_helper import read_domain_file
 from ..security_helpers import _hex_to_npub
 
 logger = logging.getLogger(__name__)
@@ -124,8 +125,7 @@ async def api_services():
             if domain_key:
                 domain_path = os.path.join(_srv.DOMAINS_DIR, domain_key)
                 try:
-                    with open(domain_path, "r") as f:
-                        domain = f.read(512).strip()
+                    domain = read_domain_file(domain_path)
                     if domain:
                         domain_names.add(domain)
                 except OSError:
@@ -189,9 +189,7 @@ async def api_services():
         if domain_key:
             domain_path = os.path.join(_srv.DOMAINS_DIR, domain_key)
             try:
-                with open(domain_path, "r") as f:
-                    val = f.read(512).strip()
-                    domain = val if val else None
+                domain = read_domain_file(domain_path) or None
             except OSError:
                 domain = None
         cached_reachable: bool | None = None
@@ -226,7 +224,8 @@ async def api_services():
                 if ps == "closed":
                     has_port_issues = True
                     break
-        has_domain_issues = False
+        # No domain counts as an issue here because it does in the detail window.
+        has_domain_issues = needs_domain and not domain
         if needs_domain and domain and enabled:
             addrs = resolved_domains.get(domain)
             dns_ok = True
@@ -399,9 +398,7 @@ async def api_service_detail(unit: str, icon: str | None = None):
     if domain_key:
         domain_path = os.path.join(_srv.DOMAINS_DIR, domain_key)
         try:
-            with open(domain_path, "r") as f:
-                val = f.read(512).strip()
-                domain = val if val else None
+            domain = read_domain_file(domain_path) or None
         except OSError:
             domain = None
 
@@ -496,8 +493,7 @@ async def api_service_detail(unit: str, icon: str | None = None):
             if domain_name_feat:
                 domain_path_feat = os.path.join(_srv.DOMAINS_DIR, domain_name_feat)
                 try:
-                    with open(domain_path_feat, "r") as f:
-                        domain_configured = bool(f.read(256).strip())
+                    domain_configured = bool(read_domain_file(domain_path_feat))
                 except OSError:
                     domain_configured = False
             extra_fields = []
