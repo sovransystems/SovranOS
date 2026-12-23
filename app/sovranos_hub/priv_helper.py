@@ -36,6 +36,7 @@ import select
 import shutil
 import signal
 import socket
+import stat
 import struct
 import subprocess
 import sys
@@ -157,6 +158,21 @@ ALLOWED_SECRET_PATHS: frozenset[str] = frozenset({
     "/etc/nixos/flake.lock",
     "/var/lib/njalla/ddns_urls.json",
 })
+
+# Nextcloud and WordPress are downloaded into /var/lib/www at install time, so
+# their PHP-FPM units say nothing about the release. Read each application's own
+# version file.
+WEB_APP_VERSION_FILES: dict[str, tuple[str, re.Pattern[str]]] = {
+    "phpfpm-nextcloud.service": (
+        "/var/lib/www/nextcloud/version.php",
+        re.compile(r"^\s*\$OC_VersionString\s*=\s*['\"]([^'\"]+)['\"]\s*;", re.MULTILINE),
+    ),
+    "phpfpm-wordpress.service": (
+        "/var/lib/www/wordpress/wp-includes/version.php",
+        re.compile(r"^\s*\$wp_version\s*=\s*['\"]([^'\"]+)['\"]\s*;", re.MULTILINE),
+    ),
+}
+_WEB_APP_VERSION_RE = re.compile(r"[0-9A-Za-z][0-9A-Za-z.+ _-]{0,63}")
 
 ALLOWED_LOG_PATHS: dict[str, str] = {
     "update": "/var/log/sovran-hub-update.log",
@@ -289,6 +305,37 @@ def get_peer_credentials(conn: socket.socket) -> tuple[int, int, int]:
 
 
 # ── Path & Input Validation ──────────────────────────────────────────────────
+
+def read_web_app_version(unit: str, root_prefix: str = "") -> str | None:
+    """Return only the version number from a web application's version file.
+
+    The web server can write to these folders, so nothing in them is trusted:
+    links are refused at every step, only a regular file is read, and nothing
+    but a plain version number is returned.
+    """
+    path, pattern = WEB_APP_VERSION_FILES[unit]
+    fd = os.open(root_prefix or "/", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        parts = path.strip("/").split("/")
+        for index, part in enumerate(parts):
+            # O_NONBLOCK: a named pipe must not be able to hang the helper.
+            flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+            if index < len(parts) - 1:
+                flags |= os.O_DIRECTORY
+            child = os.open(part, flags, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None
+        contents = os.read(fd, 64 * 1024).decode("utf-8", errors="replace")
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+    match = pattern.search(contents)
+    version = match.group(1).strip() if match else ""
+    return version if _WEB_APP_VERSION_RE.fullmatch(version) else None
+
 
 def _resolve_allowed_secret_path(
     requested_path: str,
@@ -426,6 +473,7 @@ class PrivHelperDispatcher:
             "ping": self._op_ping,
             "systemctl_action": self._op_systemctl_action,
             "read_secret": self._op_read_secret,
+            "web_app_version": self._op_web_app_version,
             "write_custom_nix": self._op_write_custom_nix,
             "write_domain_file": self._op_write_domain_file,
             "write_ddns_urls": self._op_write_ddns_urls,
@@ -502,6 +550,12 @@ class PrivHelperDispatcher:
         with open(resolved, "r", encoding="utf-8", errors="replace") as fh:
             data = fh.read(32 * 1024)
         return {"exists": True, "content": data}
+
+    def _op_web_app_version(self, params: dict[str, Any]) -> dict[str, Any]:
+        unit = params.get("unit")
+        if not isinstance(unit, str) or unit not in WEB_APP_VERSION_FILES:
+            raise PrivHelperValidationError(f"Unknown web application: {unit!r}")
+        return {"version": read_web_app_version(unit, self.secret_root_prefix)}
 
     def _op_write_custom_nix(self, params: dict[str, Any]) -> dict[str, Any]:
         content = params.get("content")
@@ -1217,6 +1271,9 @@ class PrivHelperClient:
     def read_secret(self, path: str) -> str | None:
         res = self.call("read_secret", {"path": path})
         return str(res["content"]) if res.get("exists") else None
+
+    def web_app_version(self, unit: str) -> str | None:
+        return self.call("web_app_version", {"unit": unit}).get("version")
 
     def write_custom_nix(self, content: str) -> None:
         self.call("write_custom_nix", {"content": content})
