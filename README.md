@@ -54,7 +54,7 @@ Every version includes the GNOME desktop, **LibreOffice**, **Brave Origin**, **F
 
 | Version (`Installer Role`) | Built-In Stack | Storage *(see [Hardware & Storage Guide](docs/HARDWARE.md))* | Online Access |
 | :--- | :--- | :--- | :--- |
-| **1 · Desktop Only** (`Desktop`) | GNOME, LibreOffice, Brave Origin, Firefox, Tor Browser, Sparrow, Bisq, Tor, Mullvad VPN *(unconfigured)* | **256 GB+ SSD** *(16 GB RAM)* | **None** (no SSH daemon; standalone) |
+| **1 · Desktop Only** (`Desktop`) | GNOME, LibreOffice, Brave Origin, Firefox, Tor Browser, Sparrow, Bisq, Tor, Mullvad VPN *(unconfigured)* | **256 GB+ SSD** *(16 GB RAM)* | **None** (ships with no SSH daemon; standalone) |
 | **2 · Bitcoin Full Stack** (`Node`) | Everything above + Bitcoin Core, Electrs, Tor, LND, RTL, native NWC, BTCPay Server, LNURL, optional Mempool, Zeus QR | **256 GB+ OS + ≥2 TB second NVMe** *(single ≥2 TB NVMe also works)* | **LAN & Tor by default.** Optional online BTCPay/LNURL (exposes home IP only if enabled). Can expand to Full Home System. |
 | **3 · Full Home System** (`Server + Desktop`) | Everything above + Nextcloud, WordPress, Matrix Synapse / Element + LiveKit audio/video, Vaultwarden, Nostr relay, Caddy HTTPS | **256 GB+ OS + ≥2 TB second NVMe** *(32 GB RAM)* | **Online hosting** (ports 80/443 + DDNS). Links private domain to home IP — see below. |
 
@@ -66,7 +66,7 @@ Every version includes the GNOME desktop, **LibreOffice**, **Brave Origin**, **F
 
 ## SovranOS Hub
 
-Built-in control center available locally on desktop and — on **Bitcoin Full Stack** and **Full Home System** — on your LAN at `http://sovransystemsos.local:8937` (unprivileged `sovran-hub` + `SO_PEERCRED` helper). Manage apps, Bitcoin/Lightning, QR wallet links, USB backups, tested one-click updates, Nix store integrity checks, and optional 24-hour Tech Support (off by default; absent on Desktop Only — see [`SECURITY.md`](SECURITY.md#restricted-support-access)).
+Built-in control center available locally on desktop and — on **Bitcoin Full Stack** and **Full Home System** — on your LAN at `http://sovransystemsos.local:8937` (unprivileged `sovran-hub` + `SO_PEERCRED` helper). Manage apps, Bitcoin/Lightning, QR wallet links, USB backups, tested one-click updates, Nix store integrity checks, and optional 24-hour Tech Support (off by default; Desktop ships with no SSH or support account — see [`SECURITY.md`](SECURITY.md#restricted-support-access)).
 
 <img src="assets/sovran-hub-screenshot.webp" alt="SovranOS Hub" width="800" />
 
