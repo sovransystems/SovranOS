@@ -69,13 +69,22 @@ async def login_page(request: Request):
 async def auto_login_redirect(request: Request):
     """Localhost-only auto-login: create a session, set the cookie, and redirect to /.
 
-    Only requests from 127.0.0.1 or ::1 are accepted so that remote clients on
-    the LAN cannot bypass the password prompt by navigating to this URL.
+    Only direct top-level local launches from loopback (127.0.0.1 / ::1) with a
+    loopback Host header and no cross-site fetch/origin/referer metadata are
+    accepted, blocking LAN clients, DNS rebinding, and drive-by browser links.
 
     After a sign-out on this computer the password is needed once. The desktop
     never locks itself, so the icon must not undo a sign-out.
     """
-    if not _is_this_computer(request):
+    client_ip = request.client.host if request.client else None
+    if not _is_this_computer(request) or not _srv.check_auto_login_request(
+        client_ip=client_ip,
+        host_header=request.headers.get("host"),
+        sec_fetch_site=request.headers.get("sec-fetch-site"),
+        sec_fetch_mode=request.headers.get("sec-fetch-mode"),
+        origin_header=request.headers.get("origin"),
+        referer_header=request.headers.get("referer"),
+    ):
         raise HTTPException(status_code=403, detail="Forbidden")
     if os.path.exists(_srv.DESKTOP_SIGNED_OUT_FILE):
         return RedirectResponse(url="/login", status_code=303)

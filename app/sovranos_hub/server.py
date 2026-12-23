@@ -85,6 +85,10 @@ from .security_helpers import (
     save_session_store,
     LoginThrottle,
     LanPolicy,
+    HostPolicy,
+    is_loopback_host,
+    check_csrf_request,
+    check_auto_login_request,
     LOGIN_FAIL_DELAY,
     LOGIN_FAIL_MAX_DELAY,
     LOGIN_FAIL_WINDOW,
@@ -279,6 +283,7 @@ PROTECTED_WALLET_PATHS: list[str] = [
     "/etc/nix-bitcoin-secrets",
     "/var/lib/bitcoind",
     "/var/lib/lnd",
+    "/run/media/Second_Drive/BTCEcoandBackup",
     "/home",
 ]
 
@@ -922,8 +927,56 @@ class LanOnlyMiddleware(BaseHTTPMiddleware):
         )
 
 
+_host_policy = HostPolicy(_lan_policy)
+
+
+class SecurityHeadersMiddleware(BaseHTTPMiddleware):
+    """Attach baseline browser hardening headers to every Hub response."""
+
+    async def dispatch(self, request: Request, call_next):
+        response = await call_next(request)
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "same-origin"
+        response.headers["Content-Security-Policy"] = "frame-ancestors 'none'"
+        return response
+
+
+class HostHeaderMiddleware(BaseHTTPMiddleware):
+    """Reject DNS-rebinding Host headers (external domains or public IPs)."""
+
+    def __init__(self, app, policy):
+        super().__init__(app)
+        self._policy = policy
+
+    async def dispatch(self, request: Request, call_next):
+        host = request.headers.get("host")
+        if not self._policy.allows(host):
+            return JSONResponse({"detail": "Invalid Host header"}, status_code=403)
+        return await call_next(request)
+
+
+class CsrfProtectionMiddleware(BaseHTTPMiddleware):
+    """Block cross-site/cross-origin state-changing browser requests."""
+
+    async def dispatch(self, request: Request, call_next):
+        ok, reason = check_csrf_request(
+            method=request.method,
+            host_header=request.headers.get("host"),
+            origin_header=request.headers.get("origin"),
+            referer_header=request.headers.get("referer"),
+            sec_fetch_site=request.headers.get("sec-fetch-site"),
+        )
+        if not ok:
+            return JSONResponse({"detail": reason}, status_code=403)
+        return await call_next(request)
+
+
 app.add_middleware(AuthMiddleware)
+app.add_middleware(CsrfProtectionMiddleware)
 app.add_middleware(NoCacheMiddleware)
+app.add_middleware(SecurityHeadersMiddleware)
+app.add_middleware(HostHeaderMiddleware, policy=_host_policy)
 # Registered last so it runs outermost: a client that is not on the local
 # network is turned away before authentication is considered at all.
 app.add_middleware(LanOnlyMiddleware, policy=_lan_policy)
@@ -2599,7 +2652,7 @@ def _apply_wallet_acls() -> bool:
     for path in existing:
         try:
             result = subprocess.run(
-                ["setfacl", "-R", "-m", f"u:{SUPPORT_USER}:---", path],
+                ["setfacl", "-RP", "-m", f"u:{SUPPORT_USER}:---", path],
                 capture_output=True, timeout=15,
             )
             if result.returncode != 0:
@@ -2630,7 +2683,7 @@ def _revoke_wallet_acls() -> bool:
     for path in existing:
         try:
             result = subprocess.run(
-                ["setfacl", "-R", "-x", f"u:{SUPPORT_USER}", path],
+                ["setfacl", "-RP", "-x", f"u:{SUPPORT_USER}", path],
                 capture_output=True, timeout=15,
             )
             if result.returncode != 0:

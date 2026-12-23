@@ -33,7 +33,12 @@ def hub(tmp_path, monkeypatch):
 
 
 def _browser(host="127.0.0.1"):
-    return TestClient(server.app, client=(host, 50000), follow_redirects=False)
+    return TestClient(
+        server.app,
+        base_url="http://localhost:8937",
+        client=(host, 50000),
+        follow_redirects=False,
+    )
 
 
 def _open_icon(browser):
