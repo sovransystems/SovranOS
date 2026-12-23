@@ -1944,14 +1944,14 @@ def _resolve_credential(cred: dict) -> dict | None:
     # free/root login passwords: shown only if the display copy really is the
     # current one (system_password verifies it against /etc/shadow).
     if filepath in (sp.DISPLAY_FILE, sp.ROOT_DISPLAY_FILE):
+        account = "free" if filepath == sp.DISPLAY_FILE else "root"
         try:
-            pw, migration = _read_login_password_for_display(
-                "free" if filepath == sp.DISPLAY_FILE else "root")
+            pw, migration = _read_login_password_for_display(account)
         except Exception as exc:
             # Never let one credential 500 the whole service-detail modal:
             # the System Passwords tile must still open and say the password
             # is unavailable instead of "Could not load service details."
-            logger.warning("Could not resolve %s for display: %s", filepath, exc)
+            logger.warning("Could not read the saved login of %s for display: %s", account, exc)
             return {"label": label, "value": "", "unknown": True,
                     "hint": "The Hub couldn't read this password just now. Close this window and try again in a moment."}
         if pw is None:
@@ -1977,7 +1977,8 @@ def _resolve_credential(cred: dict) -> dict | None:
         try:
             content = client.read_secret(filepath)
         except priv_helper.PrivHelperError as exc:
-            logger.warning("Privilege helper failed to read %s: %s", filepath, exc)
+            # Log the label, not the path: code scanning flags secret file paths.
+            logger.warning("Privilege helper failed to read credential %r: %s", label, exc)
             return None
         if content is None:
             return None

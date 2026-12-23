@@ -86,3 +86,17 @@ def test_labels_and_browser_fallback_hold_no_commands():
     js = (REPO / "app/sovranos_hub/static/js/service-detail.js").read_text()
     fallback = re.search(r'cred\.hint \|\| "([^"]+)"', js).group(1)
     assert not COMMANDS.search(fallback)
+
+
+def test_log_never_names_secret_files(helper, monkeypatch, caplog):
+    """The log says which login or credential failed, without the file path."""
+    def boom(*_a, **_k):
+        raise priv_helper.PrivHelperError("down")
+    monkeypatch.setattr(priv_helper.PrivHelperClient, "call", boom)
+    for cred, name in ((FREE, "free"), (ROOT, "root"),
+                       ({"label": "Admin Token", "file": "/var/lib/secrets/vaultwarden/vaultwarden.env"},
+                        "Admin Token")):
+        caplog.clear()
+        server._resolve_credential(cred)
+        assert name in caplog.text and "down" in caplog.text
+        assert cred["file"] not in caplog.text
