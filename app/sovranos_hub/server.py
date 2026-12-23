@@ -269,6 +269,11 @@ SUPPORT_AUDIT_LOG = "/var/log/sovran-support-audit.log"
 # Time-limited wallet unlock state
 WALLET_UNLOCK_FILE             = os.path.join(_HUB_STATE_DIR, "support-wallet-unlock")
 WALLET_UNLOCK_DURATION_DEFAULT = 3600  # seconds (1 hour)
+# v1.3.0 recorded grants here but looked for them above, so they never ended.
+OLD_WALLET_UNLOCK_FILE         = "/var/lib/sovran/support-wallet-unlock.json"
+_WALLET_LOCK_CHECK_SECONDS     = 60.0
+_wallet_unlock_lock = threading.RLock()
+_wallet_lock_timer: threading.Timer | None = None
 
 # Wallet paths protected by default from the support user
 PROTECTED_WALLET_PATHS: list[str] = [
@@ -2584,7 +2589,7 @@ def _apply_wallet_acls() -> bool:
     if client is not None:
         try:
             return client.wallet_acl("apply")
-        except priv_helper.PrivHelperError:
+        except (OSError, priv_helper.PrivHelperError):
             return False
 
     existing = _get_existing_wallet_paths()
@@ -2615,7 +2620,7 @@ def _revoke_wallet_acls() -> bool:
     if client is not None:
         try:
             return client.wallet_acl("revoke")
-        except priv_helper.PrivHelperError:
+        except (OSError, priv_helper.PrivHelperError):
             return False
 
     existing = _get_existing_wallet_paths()
@@ -2637,32 +2642,118 @@ def _revoke_wallet_acls() -> bool:
     return success
 
 
-def _is_wallet_unlocked() -> bool:
-    """Return True if the user has granted time-limited wallet access and it has not expired."""
-    try:
-        with open(WALLET_UNLOCK_FILE, "r") as f:
-            data = json.load(f)
-        return time.time() < data.get("expires_at", 0)
-    except (OSError, json.JSONDecodeError, KeyError):
+def _write_wallet_unlock(info: dict) -> None:
+    from .priv_helper import _atomic_write_text
+
+    _atomic_write_text(WALLET_UNLOCK_FILE, json.dumps(info), mode=0o600)
+
+
+def _grant_wallet_access(duration: int) -> dict:
+    """Give support access to the wallet files for *duration* seconds."""
+    with _wallet_unlock_lock:
+        now = time.time()
+        info = {
+            "unlocked_at": now,
+            "expires_at": now + duration,
+            "expires_at_human": time.strftime(
+                "%Y-%m-%d %H:%M:%S %Z", time.localtime(now + duration)
+            ),
+            "duration": duration,
+        }
+        # Record the deadline first: access must never be open without one.
+        _write_wallet_unlock(info)
+        _schedule_wallet_lock_check(duration)
+        _revoke_wallet_acls()
+        _log_support_audit(
+            "WALLET_UNLOCKED",
+            f"duration={duration}s expires={info['expires_at_human']}",
+        )
+        return info
+
+
+def _end_wallet_access(event: str, details: str) -> bool:
+    """Lock the wallet files again. Returns False if that did not work.
+
+    The record of a grant is only removed once the files are locked. Until then
+    the lock is retried, and the Hub does not claim that they are protected.
+    """
+    with _wallet_unlock_lock:
+        records = [
+            path for path in (WALLET_UNLOCK_FILE, OLD_WALLET_UNLOCK_FILE)
+            if os.path.exists(path)
+        ]
+        locked = _apply_wallet_acls()
+        if not records:
+            return locked
+        if locked:
+            for path in records:
+                os.remove(path)
+            _log_support_audit(event, details)
+            return True
+
+        try:
+            with open(WALLET_UNLOCK_FILE, "r") as f:
+                already_reported = json.load(f).get("relock_failed", False)
+        except (OSError, ValueError, AttributeError):
+            already_reported = False
+        if not already_reported:
+            _write_wallet_unlock({"expires_at": 0, "relock_failed": True})
+            _log_support_audit("WALLET_RELOCK_FAILED", "will keep trying")
+        _schedule_wallet_lock_check(_WALLET_LOCK_CHECK_SECONDS)
         return False
 
 
 def _get_wallet_unlock_info() -> dict:
-    """Read wallet unlock state.  Re-locks and returns {} if the grant has expired."""
-    try:
-        with open(WALLET_UNLOCK_FILE, "r") as f:
-            data = json.load(f)
-        if time.time() >= data.get("expires_at", 0):
-            try:
-                os.remove(WALLET_UNLOCK_FILE)
-            except FileNotFoundError:
-                pass
-            _apply_wallet_acls()
-            _log_support_audit("WALLET_RELOCKED", "auto-expired")
+    """Return the current grant, or {} when the wallet files are locked.
+
+    Locks the files first if the time has run out. If that fails, the returned
+    record has ``relock_failed`` set.
+    """
+    with _wallet_unlock_lock:
+        try:
+            with open(WALLET_UNLOCK_FILE, "r") as f:
+                data = json.load(f)
+            if time.time() < data["expires_at"]:
+                return data
+        except FileNotFoundError:
+            if not os.path.exists(OLD_WALLET_UNLOCK_FILE):
+                return {}
+        except (OSError, ValueError, KeyError, TypeError):
+            pass  # A damaged record has no usable deadline: lock.
+        if _end_wallet_access("WALLET_RELOCKED", "auto-expired"):
             return {}
-        return data
-    except (OSError, json.JSONDecodeError):
-        return {}
+        return {"expires_at": 0, "relock_failed": True}
+
+
+def _check_wallet_lock() -> None:
+    """Timer callback: lock when the time is up, otherwise look again later."""
+    with _wallet_unlock_lock:
+        info = _get_wallet_unlock_info()
+        if info and not info.get("relock_failed"):
+            _schedule_wallet_lock_check(info["expires_at"] - time.time())
+
+
+def _schedule_wallet_lock_check(delay: float) -> None:
+    """Check the wallet lock after *delay* seconds, and at least once a minute.
+
+    Timers do not count time spent asleep, so one long timer would run late.
+    """
+    global _wallet_lock_timer
+    with _wallet_unlock_lock:
+        _cancel_wallet_lock_check()
+        t = threading.Timer(
+            min(max(0.0, delay), _WALLET_LOCK_CHECK_SECONDS), _check_wallet_lock
+        )
+        t.daemon = True
+        t.start()
+        _wallet_lock_timer = t
+
+
+def _cancel_wallet_lock_check() -> None:
+    # Takes no lock, so shutdown never waits for a lock in progress.
+    timer = _wallet_lock_timer
+    if timer is not None:
+        timer.cancel()
 
 
 # The exact base64 blob of the historical fleet-wide root support key is defined
@@ -2850,14 +2941,8 @@ def _disable_support() -> bool:
             except FileNotFoundError:
                 pass
 
-        # Revoke any outstanding wallet unlock
-        try:
-            os.remove(WALLET_UNLOCK_FILE)
-        except FileNotFoundError:
-            pass
-
-        # Re-apply deny ACLs to restore wallet protection
-        _apply_wallet_acls()
+        # Restore wallet protection; retried in the background if it fails
+        _end_wallet_access("WALLET_LOCKED", "support session ended")
 
         # Remove session metadata
         try:
@@ -3493,6 +3578,9 @@ async def _startup_security_migrations():
         # Reconcile the expiry timer: if a valid session survived startup expiry,
         # schedule the server-side timer so expiry occurs even without user activity.
         await loop.run_in_executor(None, _reconcile_expiry_timer)
+        # A wallet grant must also end on time after a restart. In the
+        # background, so that a slow drive does not delay the Hub.
+        _schedule_wallet_lock_check(0)
 
 
 def _reconcile_expiry_timer() -> None:
@@ -3527,3 +3615,4 @@ async def _shutdown_domain_reachability():
         with contextlib.suppress(asyncio.CancelledError):
             await task
     _cancel_expiry_timer()
+    _cancel_wallet_lock_check()
