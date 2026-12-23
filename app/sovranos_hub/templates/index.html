@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-asset-version="{{ asset_version }}">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -175,7 +175,7 @@
   <div id="app-splash" role="status" aria-live="polite">
     <div class="splash-card">
       <div class="splash-ring">
-        <img src="/static/sovran-hub-icon.svg" alt="" width="64" height="64" />
+        <img src="/static/sovran-hub-icon.svg?v={{ asset_version }}" alt="" width="64" height="64" />
         <span class="splash-ring-arc" aria-hidden="true"></span>
       </div>
       <div class="splash-title">Starting SovranOS Hub</div>
@@ -183,6 +183,14 @@
     </div>
   </div>
   <script>
+    // Ask for the first data now, while the scripts below are still loading.
+    // apiFetch() in helpers.js picks up each of these answers once.
+    window.__earlyFetch = {};
+    ["/api/services", "/api/config", "/api/onboarding/status", "/api/security/banner-status"].forEach(function (path) {
+      var answer = fetch(path);
+      answer.catch(function () {});  // apiFetch() reports the error
+      window.__earlyFetch[path] = answer;
+    });
     (function () {
       var splash = document.getElementById("app-splash");
       var sub = document.getElementById("splash-sub");
@@ -210,7 +218,7 @@
     <!-- ═══ SIDEBAR ═══ -->
     <aside class="sidebar" id="sidebar">
       <div class="brand">
-        <img src="/static/sovran-hub-icon.svg" class="brand-logo" alt="SovranOS Hub" />
+        <img src="/static/sovran-hub-icon.svg?v={{ asset_version }}" class="brand-logo" alt="SovranOS Hub" />
         <div class="brand-text">
           <div class="brand-title">SovranOS <em>Hub</em></div>
           <div class="brand-sub">v{{ sovran_version }}</div>

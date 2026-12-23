@@ -641,7 +641,7 @@ async function openServiceDetailModal(unit, name, icon) {
     if (icon) {
       var iconImg = document.createElement("img");
       iconImg.className = "creds-title-icon";
-      iconImg.src = "/static/icons/" + escHtml(icon) + ".svg";
+      iconImg.src = iconUrl(icon);
       iconImg.alt = name;
       iconImg.onerror = function() { this.style.display = "none"; };
       $credsTitle.appendChild(iconImg);
@@ -1142,7 +1142,7 @@ async function openCredsModal(unit, name, icon) {
     if (icon) {
       var iconImg = document.createElement("img");
       iconImg.className = "creds-title-icon";
-      iconImg.src = "/static/icons/" + escHtml(icon) + ".svg";
+      iconImg.src = iconUrl(icon);
       iconImg.alt = name;
       iconImg.onerror = function() { this.style.display = "none"; };
       $credsTitle.appendChild(iconImg);

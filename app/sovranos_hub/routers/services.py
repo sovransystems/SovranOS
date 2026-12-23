@@ -61,6 +61,31 @@ async def api_bitcoin_version():
     }
 
 
+# A busy Bitcoin node or a slow DNS server can take seconds to answer. The
+# dashboard must not wait for them: it shows the last known answer, and the
+# next refresh (every 5 seconds) picks up the new one.
+_SLOW_PROBE_WAIT = 0.4  # seconds
+_running_probes: dict[Any, asyncio.Future] = {}
+
+
+async def _quick_answer(key: Any, last_known: Any, func, *args) -> Any:
+    """Return func(*args) if it is quick, otherwise *last_known*.
+
+    A slow call keeps running and fills its own cache. While it runs, later
+    requests join it instead of tying up another worker thread.
+    """
+    loop = asyncio.get_running_loop()
+    probe = _running_probes.get(key)
+    if probe is None or probe.done() or probe.get_loop() is not loop:
+        probe = loop.run_in_executor(None, func, *args)
+        probe.add_done_callback(lambda p: p.cancelled() or p.exception())
+        _running_probes[key] = probe
+    await asyncio.wait({probe}, timeout=_SLOW_PROBE_WAIT)
+    if probe.done() and not probe.cancelled() and probe.exception() is None:
+        return probe.result()
+    return last_known
+
+
 @router.get("/api/services")
 async def api_services():
     started_at = time.monotonic()
@@ -107,14 +132,10 @@ async def api_services():
                     pass
 
     async def resolve_domain(domain: str) -> tuple[str, list[str] | None]:
-        try:
-            addresses = await asyncio.wait_for(
-                loop.run_in_executor(None, _srv._resolve_all_addresses_cached, domain),
-                timeout=2,
-            )
-            return domain, addresses
-        except (asyncio.TimeoutError, OSError):
-            return domain, None
+        last_known = _srv._domain_dns_cache.get(domain, (0.0, None))[1]
+        return domain, await _quick_answer(
+            ("dns", domain), last_known, _srv._resolve_all_addresses_cached, domain
+        )
 
     active_states_future = loop.run_in_executor(
         None, sysctl.active_states, active_units_by_scope
@@ -131,7 +152,9 @@ async def api_services():
         for entry, enabled in effective_entries
     )
     bitcoin_sync_future = (
-        loop.run_in_executor(None, _srv._get_bitcoin_sync_info)
+        _quick_answer(
+            "bitcoin-sync", _srv._btc_sync_cache[1], _srv._get_bitcoin_sync_info
+        )
         if has_enabled_bitcoin
         else asyncio.sleep(0, result=None)
     )

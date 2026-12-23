@@ -254,7 +254,7 @@
       var eta = (typeof _calcBtcEta === "function") ? _calcBtcEta(btc.unit + "::" + btc.name, btc.sync_progress || 0) : "";
       more +=
         '<div class="widget clickable" id="w-btc" role="button" tabindex="0" title="' + escHtml(btc.name) + ' details">' +
-          '<div class="widget-chip chip-btc"><img src="/static/icons/' + escHtml(btc.icon) + '.svg" alt="" style="width:46px;height:46px;display:block;object-fit:contain"/></div>' +
+          '<div class="widget-chip chip-btc"><img src="' + escHtml(iconUrl(btc.icon)) + '" alt="" style="width:46px;height:46px;display:block;object-fit:contain"/></div>' +
           '<div class="w-body"><h3>' + escHtml(btc.name) + ' — syncing timechain</h3>' +
           '<div class="w-bar"><div class="w-bar-fill" style="width:' + pct + '%"></div></div>' +
           '<div class="sub">Block <b>' + blocks + '</b> · ' + pct + '% · <span class="warn">' + escHtml(eta) + '</span></div></div>' +
@@ -266,7 +266,7 @@
         var blk = btcDone.sync_blocks ? btcDone.sync_blocks.toLocaleString() : "";
         more +=
           '<div class="widget clickable" id="w-btc" role="button" tabindex="0" title="' + escHtml(btcDone.name) + ' details">' +
-            '<div class="widget-chip chip-btc"><img src="/static/icons/' + escHtml(btcDone.icon) + '.svg" alt="" style="width:46px;height:46px;display:block;object-fit:contain"/></div>' +
+            '<div class="widget-chip chip-btc"><img src="' + escHtml(iconUrl(btcDone.icon)) + '" alt="" style="width:46px;height:46px;display:block;object-fit:contain"/></div>' +
             '<div class="w-body"><h3>' + escHtml(btcDone.name) + '</h3><div class="sub"><span class="good">Fully synced</span>' + (blk ? ' · Block <b>' + blk + '</b>' : '') + '</div></div>' +
           '</div>';
       }
