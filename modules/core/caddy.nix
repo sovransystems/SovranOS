@@ -63,7 +63,7 @@ in
     # Desktop Only has none of those, so Caddy stays off there.
     enable = caddyEnabled;
     user = "caddy";
-    group = "root";
+    group = "caddy";
   };
 
   # Only open ports 80/443 when at least one domain-based service is active
@@ -71,7 +71,7 @@ in
   networking.firewall.allowedUDPPorts = lib.mkIf needsHttpsPorts [ 80 443 ];
 
   systemd.tmpfiles.rules = [
-    "d /var/lib/domains 0755 caddy root -"
+    "d /var/lib/domains 0755 caddy caddy -"
     # The old installer made these files 0770, which hides them from the Hub.
     "z /var/lib/domains/* 0644 - - -"
   ];
@@ -132,6 +132,18 @@ EOF
 EOF
       ''}
 
+      # Shared security headers for all public HTTPS vhosts
+      cat >> /run/caddy/Caddyfile <<'EOF'
+
+(sovran_security_headers) {
+  header {
+    Strict-Transport-Security "max-age=31536000;"
+    X-Content-Type-Options "nosniff"
+    Referrer-Policy "strict-origin-when-cross-origin"
+  }
+}
+EOF
+
       # ── Matrix ──────────────────────────────────────
       if [ -n "$MATRIX" ]; then
         if [ -f /run/caddy/element-calling.snippet ]; then
@@ -140,6 +152,7 @@ EOF
           cat >> /run/caddy/Caddyfile <<EOF
 
 $MATRIX {
+  import sovran_security_headers
   reverse_proxy /_matrix/* http://localhost:8008
   reverse_proxy /_synapse/client/* http://localhost:8008
   handle /.well-known/matrix/server {
@@ -156,10 +169,13 @@ EOF
         cat >> /run/caddy/Caddyfile <<EOF
 
 $WORDPRESS {
+  import sovran_security_headers
   encode gzip zstd
   root * /var/lib/www/wordpress
+  @blocked_files path /xmlrpc.php /wp-config.php /.*
+  respond @blocked_files 403
   php_fastcgi unix//run/phpfpm/wordpress.sock
-  file_server browse
+  file_server
 }
 EOF
       fi
@@ -169,6 +185,7 @@ EOF
         cat >> /run/caddy/Caddyfile <<EOF
 
 $NEXTCLOUD {
+  import sovran_security_headers
   encode gzip zstd
   root * /var/lib/www/nextcloud
   php_fastcgi unix//run/phpfpm/nextcloud.sock {
@@ -177,9 +194,6 @@ $NEXTCLOUD {
   file_server
   redir /.well-known/carddav /remote.php/dav/ 301
   redir /.well-known/caldav /remote.php/dav/ 301
-  header {
-    Strict-Transport-Security max-age=31536000;
-  }
 }
 EOF
       fi
@@ -190,6 +204,7 @@ EOF
         cat >> /run/caddy/Caddyfile <<EOF
 
 $BTCPAY {
+  import sovran_security_headers
   reverse_proxy http://localhost:23000
   encode gzip zstd
 }
@@ -204,6 +219,7 @@ EOF
         cat >> /run/caddy/Caddyfile <<EOF
 
 $VAULTWARDEN {
+  import sovran_security_headers
   reverse_proxy http://localhost:8777
   encode gzip zstd
 }
@@ -215,6 +231,7 @@ EOF
         cat >> /run/caddy/Caddyfile <<EOF
 
 $NOSTR_RELAY {
+  import sovran_security_headers
   reverse_proxy localhost:3355 {
     header_up Host {host}
     header_up X-Real-IP {remote_host}
@@ -236,6 +253,7 @@ EOF
         cat >> /run/caddy/Caddyfile <<EOF
 
 $LIGHTNING {
+  import sovran_security_headers
   # LNURL discovery and callback are served by the dedicated
   # nwc-lnurl service on loopback port 8181.  Only these paths
   # are proxied; the Alby Hub management port (18080) is never exposed.
