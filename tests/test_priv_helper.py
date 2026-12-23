@@ -252,15 +252,30 @@ def test_sensitive_files_never_in_secret_allowlist():
 def test_write_custom_nix_atomic_and_validated(tmp_path: Path):
     server, client, _ = _start_test_server(tmp_path)
     try:
-        nix = "{ lib, ... }: {\n  sovran_systemsOS.features.mempool = true;\n}\n"
-        client.write_custom_nix(nix)
-        assert (tmp_path / "etc/nixos/custom.nix").read_text(encoding="utf-8") == nix
+        client.write_hub_overrides(
+            features={"mempool": True, "btcpay-web": False},
+            nostr_pubkey="a" * 64,
+            timezone="UTC",
+            locale="en_US.UTF-8",
+        )
+        custom_nix = tmp_path / "etc/nixos/custom.nix"
+        text = custom_nix.read_text(encoding="utf-8")
+        assert "sovran_systemsOS.features.mempool = lib.mkForce true;" in text
+        assert "sovran_systemsOS.web.btcpayserver = lib.mkForce false;" in text
+        assert f'sovran_systemsOS.nostr_pubkey = lib.mkForce "{"a" * 64}";' in text
+        assert 'time.timeZone = lib.mkForce "UTC";' in text
+        assert 'i18n.defaultLocale = lib.mkForce "en_US.UTF-8";' in text
+        assert (os.stat(custom_nix).st_mode & 0o777) == 0o600
 
         with pytest.raises(PrivHelperValidationError):
-            client.write_custom_nix("bad\x00nix")
+            client.call("write_custom_nix", {"content": "{ pwn = true; }\n"})
 
         with pytest.raises(PrivHelperValidationError):
-            client.write_custom_nix("x" * (MAX_CUSTOM_NIX_BYTES + 1))
+            client.write_hub_overrides(features={"not-allowed": True})
+
+        custom_nix.write_text("{" + "x" * (MAX_CUSTOM_NIX_BYTES + 10) + "}\n", encoding="utf-8")
+        with pytest.raises(PrivHelperValidationError):
+            client.write_hub_overrides(features={"mempool": False})
     finally:
         server.stop()
 

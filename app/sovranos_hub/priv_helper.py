@@ -43,6 +43,7 @@ import sys
 import tempfile
 import threading
 import time
+import zoneinfo
 from pathlib import Path
 from typing import Any, Callable
 
@@ -241,6 +242,141 @@ ROLE_STATE_SERVER_NIX = """\
 _NOSTR_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
 _SAFE_DB_NAME_RE = re.compile(r"^[A-Za-z0-9_$-]+$")
 _BACKUP_MOUNT_PREFIXES: tuple[str, ...] = ("/run/media/", "/mnt/")
+
+HUB_CUSTOM_NIX_BEGIN = "  # ── Hub Managed (do not edit) ──────────────"
+HUB_CUSTOM_NIX_END = "  # ── End Hub Managed ────────────────────────"
+
+ALLOWED_HUB_FEATURE_IDS: frozenset[str] = frozenset({
+    "rdp",
+    "nostr-rs-relay",
+    "element-calling",
+    "nwc-wallets",
+    "mempool",
+    "bitcoin-tor-gossip",
+    "sshd",
+    "btcpay-web",
+})
+
+ALLOWED_HUB_LOCALES: frozenset[str] = frozenset({
+    "en_US.UTF-8",
+    "en_GB.UTF-8",
+    "es_ES.UTF-8",
+    "fr_FR.UTF-8",
+    "de_DE.UTF-8",
+    "pt_BR.UTF-8",
+    "ja_JP.UTF-8",
+    "zh_CN.UTF-8",
+    "ko_KR.UTF-8",
+    "ru_RU.UTF-8",
+    "ar_SA.UTF-8",
+    "hi_IN.UTF-8",
+})
+
+_HUB_TIMEZONE_RE = re.compile(r"^[A-Za-z0-9_+-]+(?:/[A-Za-z0-9_+-]+){0,2}$")
+_MINIMAL_CUSTOM_NIX_TEMPLATE = "{ config, pkgs, lib, ... }:\n{\n}\n"
+
+
+def _validate_hub_timezone(tz: str) -> str:
+    if not isinstance(tz, str) or not tz or len(tz) > 64 or ".." in tz:
+        raise PrivHelperValidationError(f"Invalid timezone: {tz!r}")
+    if not _HUB_TIMEZONE_RE.fullmatch(tz):
+        raise PrivHelperValidationError(f"Invalid timezone syntax: {tz!r}")
+    available = zoneinfo.available_timezones()
+    if available and tz not in available:
+        raise PrivHelperValidationError(f"Unknown IANA timezone: {tz!r}")
+    return tz
+
+
+def _render_hub_overrides_block(
+    *,
+    features: Any,
+    nostr_pubkey: Any = None,
+    timezone: Any = None,
+    locale: Any = None,
+) -> str:
+    if not isinstance(features, dict):
+        raise PrivHelperValidationError("features must be a JSON object")
+    if len(features) > len(ALLOWED_HUB_FEATURE_IDS):
+        raise PrivHelperValidationError("features contains too many entries")
+
+    validated_features: dict[str, bool] = {}
+    for feat_id, enabled in features.items():
+        if not isinstance(feat_id, str) or feat_id not in ALLOWED_HUB_FEATURE_IDS:
+            raise PrivHelperValidationError(f"Disallowed feature id: {feat_id!r}")
+        if type(enabled) is not bool:
+            raise PrivHelperValidationError(
+                f"Feature value for {feat_id!r} must be a boolean"
+            )
+        validated_features[feat_id] = enabled
+
+    validated_pubkey: str | None = None
+    if nostr_pubkey is not None:
+        if not isinstance(nostr_pubkey, str):
+            raise PrivHelperValidationError("nostr_pubkey must be a string or null")
+        cleaned_pk = nostr_pubkey.strip().lower()
+        if cleaned_pk:
+            if not _NOSTR_HEX_RE.fullmatch(cleaned_pk):
+                raise PrivHelperValidationError(
+                    "nostr_pubkey must be a 64-character lowercase hex string"
+                )
+            validated_pubkey = cleaned_pk
+
+    validated_tz: str | None = None
+    if timezone is not None:
+        if not isinstance(timezone, str):
+            raise PrivHelperValidationError("timezone must be a string or null")
+        cleaned_tz = timezone.strip()
+        if cleaned_tz:
+            validated_tz = _validate_hub_timezone(cleaned_tz)
+
+    validated_locale: str | None = None
+    if locale is not None:
+        if not isinstance(locale, str):
+            raise PrivHelperValidationError("locale must be a string or null")
+        cleaned_loc = locale.strip()
+        if cleaned_loc:
+            if cleaned_loc not in ALLOWED_HUB_LOCALES:
+                raise PrivHelperValidationError(
+                    f"Disallowed locale: {cleaned_loc!r}"
+                )
+            validated_locale = cleaned_loc
+
+    lines: list[str] = [HUB_CUSTOM_NIX_BEGIN]
+    for feat_id in sorted(validated_features):
+        val = "true" if validated_features[feat_id] else "false"
+        if feat_id == "btcpay-web":
+            lines.append(f"  sovran_systemsOS.web.btcpayserver = lib.mkForce {val};")
+        else:
+            lines.append(f"  sovran_systemsOS.features.{feat_id} = lib.mkForce {val};")
+    if validated_pubkey:
+        lines.append(f'  sovran_systemsOS.nostr_pubkey = lib.mkForce "{validated_pubkey}";')
+    if validated_tz:
+        lines.append(f'  time.timeZone = lib.mkForce "{validated_tz}";')
+    if validated_locale:
+        lines.append(f'  i18n.defaultLocale = lib.mkForce "{validated_locale}";')
+    lines.append(HUB_CUSTOM_NIX_END)
+    return "\n".join(lines) + "\n"
+
+
+def _merge_hub_overrides_nix(existing: str, hub_block: str) -> str:
+    if "\x00" in existing:
+        raise PrivHelperValidationError("Existing custom.nix contains NUL bytes")
+    if not existing.strip():
+        existing = _MINIMAL_CUSTOM_NIX_TEMPLATE
+
+    begin = existing.find(HUB_CUSTOM_NIX_BEGIN)
+    end = existing.find(HUB_CUSTOM_NIX_END)
+    if begin != -1 and end != -1 and end > begin:
+        newline_after_end = existing.find("\n", end)
+        end_of_marker = len(existing) if newline_after_end == -1 else newline_after_end + 1
+        return existing[:begin] + hub_block + existing[end_of_marker:]
+
+    last_brace = existing.rfind("}")
+    if last_brace == -1:
+        raise PrivHelperValidationError(
+            "Existing custom.nix is malformed (missing closing brace)"
+        )
+    return existing[:last_brace] + "\n" + hub_block + existing[last_brace:]
 
 _HOSTNAME_RE = re.compile(
     r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$"
@@ -538,7 +674,7 @@ class PrivHelperDispatcher:
             "systemctl_action": self._op_systemctl_action,
             "read_secret": self._op_read_secret,
             "web_app_version": self._op_web_app_version,
-            "write_custom_nix": self._op_write_custom_nix,
+            "write_hub_overrides": self._op_write_hub_overrides,
             "write_domain_file": self._op_write_domain_file,
             "write_ddns_urls": self._op_write_ddns_urls,
             "verify_system_password": self._op_verify_system_password,
@@ -622,16 +758,28 @@ class PrivHelperDispatcher:
             raise PrivHelperValidationError(f"Unknown web application: {unit!r}")
         return {"version": read_web_app_version(unit, self.secret_root_prefix)}
 
-    def _op_write_custom_nix(self, params: dict[str, Any]) -> dict[str, Any]:
-        content = params.get("content")
-        if not isinstance(content, str) or "\x00" in content:
-            raise PrivHelperValidationError("custom.nix content must be a valid string without NUL bytes")
-        encoded = content.encode("utf-8")
+    def _op_write_hub_overrides(self, params: dict[str, Any]) -> dict[str, Any]:
+        hub_block = _render_hub_overrides_block(
+            features=params.get("features", {}),
+            nostr_pubkey=params.get("nostr_pubkey"),
+            timezone=params.get("timezone"),
+            locale=params.get("locale"),
+        )
+        existing = ""
+        if os.path.isfile(self.custom_nix_path):
+            with open(self.custom_nix_path, "r", encoding="utf-8") as fh:
+                existing = fh.read(MAX_CUSTOM_NIX_BYTES + 1)
+            if len(existing.encode("utf-8")) > MAX_CUSTOM_NIX_BYTES:
+                raise PrivHelperValidationError(
+                    f"Existing custom.nix exceeds {MAX_CUSTOM_NIX_BYTES} bytes"
+                )
+        merged = _merge_hub_overrides_nix(existing, hub_block)
+        encoded = merged.encode("utf-8")
         if len(encoded) > MAX_CUSTOM_NIX_BYTES:
             raise PrivHelperValidationError(
                 f"custom.nix content exceeds {MAX_CUSTOM_NIX_BYTES} bytes"
             )
-        _atomic_write_text(self.custom_nix_path, content, mode=0o644)
+        _atomic_write_text(self.custom_nix_path, merged, mode=0o600)
         return {"written": True, "bytes": len(encoded)}
 
     def _op_write_domain_file(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -1357,8 +1505,23 @@ class PrivHelperClient:
     def web_app_version(self, unit: str) -> str | None:
         return self.call("web_app_version", {"unit": unit}).get("version")
 
-    def write_custom_nix(self, content: str) -> None:
-        self.call("write_custom_nix", {"content": content})
+    def write_hub_overrides(
+        self,
+        *,
+        features: dict[str, bool],
+        nostr_pubkey: str | None = None,
+        timezone: str | None = None,
+        locale: str | None = None,
+    ) -> None:
+        self.call(
+            "write_hub_overrides",
+            {
+                "features": features,
+                "nostr_pubkey": nostr_pubkey,
+                "timezone": timezone,
+                "locale": locale,
+            },
+        )
 
     def write_domain_file(self, domain_name: str, value: str) -> str:
         res = self.call("write_domain_file", {"domain_name": domain_name, "value": value})
