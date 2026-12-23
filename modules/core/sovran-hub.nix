@@ -408,7 +408,26 @@ let
   #    A stable directory also keeps the Wayland app_id deterministic so
   #    GNOME Shell can match the window to the .desktop entry (dock icon).
   hub-brave-wrapper = pkgs.writeShellScript "sovran-hub-brave.sh" ''
-    export PATH="${lib.makeBinPath [ pkgs.brave-origin pkgs.coreutils ]}:$PATH"
+    export PATH="${lib.makeBinPath [ pkgs.brave-origin pkgs.coreutils pkgs.curl pkgs.libnotify pkgs.util-linux ]}:$PATH"
+
+    # Never open the browser before the Hub answers. Brave would show an error
+    # page and retry after longer and longer pauses (up to minutes), so the Hub
+    # would look dead long after it was ready.
+    hub_ready() { curl -sf --max-time 5 -o /dev/null http://localhost:8937/api/ping; }
+    if ! hub_ready; then
+      notify-send -a "SovranOS Hub" -i sovran-hub "SovranOS Hub is starting" \
+        "It will open by itself when it is ready." &
+      # One waiting launcher is enough: extra clicks must not open extra windows.
+      exec 9>"''${XDG_RUNTIME_DIR:-/tmp}/sovran-hub-launch.lock"
+      flock -n 9 || exit 0
+      # Give up after 10 minutes and let the browser show the error.
+      WAIT_UNTIL=$(( $(date +%s) + 600 ))
+      until hub_ready || [ "$(date +%s)" -ge "$WAIT_UNTIL" ]; do
+        sleep 1
+      done
+      exec 9>&-   # do not let the browser inherit the lock
+    fi
+
     # Per-user, persistent browser state. $XDG_STATE_HOME keeps it out of the
     # way of backups and survives reboots and window close/reopen.
     if [ -n "$XDG_STATE_HOME" ]; then
@@ -434,7 +453,7 @@ let
 
   # ── Hub auto-launch wrapper script ────────────────────────────────
   hub-autolaunch-script = pkgs.writeShellScript "sovran-hub-autolaunch.sh" ''
-    export PATH="${lib.makeBinPath [ pkgs.curl pkgs.coreutils ]}:$PATH"
+    export PATH="${lib.makeBinPath [ pkgs.coreutils ]}:$PATH"
 
     DISABLE_FLAG="/var/lib/sovran/hub-autolaunch-disabled"
     BOOT_FLAG="/run/sovran-hub-autolaunch-done"
@@ -447,12 +466,7 @@ let
 
     touch "$BOOT_FLAG"
 
-    # Wait for Hub server to become ready (max ~15 seconds)
-    for i in $(seq 1 15); do
-      curl -s -o /dev/null http://localhost:8937 && break
-      sleep 1
-    done
-
+    # The wrapper waits for the Hub to be ready before it opens the browser.
     ${hub-brave-wrapper}
   '';
 

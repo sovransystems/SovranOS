@@ -155,7 +155,10 @@ async def index(request: Request):
 
 @router.get("/onboarding", response_class=HTMLResponse)
 async def onboarding(request: Request):
-    _srv._ensure_onboarding_reopened_for_migration()
+    # Talks to the privilege helper: keep it off the event loop.
+    await asyncio.get_running_loop().run_in_executor(
+        None, _srv._ensure_onboarding_reopened_for_migration
+    )
     return _srv.templates.TemplateResponse(
         request=request,
         name="onboarding.html",

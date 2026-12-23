@@ -672,8 +672,10 @@ class NoCacheMiddleware(BaseHTTPMiddleware):
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
         response.headers["Pragma"] = "no-cache"
         response.headers["Expires"] = "0"
-        # Note: "cookies" is intentionally omitted so session cookies are not cleared
-        response.headers["Clear-Site-Data"] = '"cache", "storage"'
+        # Do not add Clear-Site-Data here. Chromium/Brave wipes the browser cache
+        # for every response that carries it and holds the response until that
+        # is done, so each script, icon and API call stalls. The delay grows
+        # with the cache and the slowness of the disk. "no-store" is enough.
         return response
 
 
@@ -3223,7 +3225,7 @@ async def _startup_save_ip():
     """Write internal IP to file on server start so credentials work immediately."""
     loop = asyncio.get_event_loop()
     ip = await loop.run_in_executor(None, _get_internal_ip)
-    _save_internal_ip(ip)
+    await loop.run_in_executor(None, _save_internal_ip, ip)
 
 
 @app.on_event("startup")
