@@ -642,7 +642,7 @@ class PrivHelperDispatcher:
             try:
                 with open(support_auth_keys, "r", encoding="utf-8") as fh:
                     return {"active": bool(fh.read().strip())}
-            except OSError:
+            except FileNotFoundError:
                 return {"active": False}
 
         if subaction == "enable":
