@@ -221,6 +221,7 @@ WALLET_PROTECTED_PATHS: tuple[str, ...] = (
     "/var/lib/albyhub",
     "/var/lib/bitcoind/wallets",
     "/etc/nix-bitcoin-secrets",
+    "/run/media/Second_Drive/BTCEcoandBackup",
     "/home/free/.sparrow",
     "/home/free/.electrum",
     "/home/free/.bisq",
@@ -238,6 +239,7 @@ ROLE_STATE_SERVER_NIX = """\
 """
 
 _NOSTR_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
+_SAFE_DB_NAME_RE = re.compile(r"^[A-Za-z0-9_$-]+$")
 _BACKUP_MOUNT_PREFIXES: tuple[str, ...] = ("/run/media/", "/mnt/")
 
 _HOSTNAME_RE = re.compile(
@@ -859,9 +861,9 @@ class PrivHelperDispatcher:
         ok = True
         for path in existing:
             if action == "apply":
-                cmd = ["setfacl", "-R", "-m", "u:sovran-support:---", path]
+                cmd = ["setfacl", "-RP", "-m", "u:sovran-support:---", path]
             else:
-                cmd = ["setfacl", "-R", "-x", "u:sovran-support", path]
+                cmd = ["setfacl", "-RP", "-x", "u:sovran-support", path]
             proc = self._run_cmd(cmd, capture_output=True, text=True, timeout=15, check=False)
             if proc.returncode != 0:
                 ok = False
@@ -1084,7 +1086,7 @@ class PrivHelperDispatcher:
         try:
             result = self._run_cmd(
                 [
-                    "sudo", "-u", "postgres", "psql", "-c",
+                    "sudo", "-u", "postgres", "psql", "-At", "-c",
                     "SELECT datname FROM pg_database WHERE datistemplate = false AND datname NOT IN ('postgres')",
                 ],
                 capture_output=True, text=True, timeout=30, check=False,
@@ -1092,7 +1094,7 @@ class PrivHelperDispatcher:
             if result.returncode == 0:
                 for line in result.stdout.splitlines():
                     dbname = line.strip()
-                    if dbname and not dbname.startswith("-") and dbname != "datname":
+                    if dbname and _SAFE_DB_NAME_RE.fullmatch(dbname):
                         self._run_cmd(
                             ["sudo", "-u", "postgres", "dropdb", "--if-exists", dbname],
                             capture_output=True, text=True, timeout=30, check=False,
@@ -1103,14 +1105,14 @@ class PrivHelperDispatcher:
 
         try:
             result = self._run_cmd(
-                ["mysql", "-u", "root", "-e", "SHOW DATABASES"],
+                ["mysql", "-u", "root", "-NBe", "SHOW DATABASES"],
                 capture_output=True, text=True, timeout=30, check=False,
             )
             if result.returncode == 0:
                 skip = {"Database", "information_schema", "performance_schema", "mysql", "sys"}
                 for line in result.stdout.splitlines():
                     dbname = line.strip()
-                    if dbname and dbname not in skip:
+                    if dbname and dbname not in skip and _SAFE_DB_NAME_RE.fullmatch(dbname):
                         self._run_cmd(
                             ["mysql", "-u", "root", "-e", f"DROP DATABASE IF EXISTS `{dbname}`"],
                             capture_output=True, text=True, timeout=30, check=False,
