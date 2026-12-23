@@ -35,7 +35,7 @@ lib.mkIf config.sovran_systemsOS.services.wordpress {
       fi
 
       DB_PASS=$(cat "$SECRET_FILE")
-      DB_PASS_SQL=$(printf '%s' "$DB_PASS" | sed "s/'/''/g")
+      DB_PASS_SQL=$(printf '%s' "$DB_PASS" | sed "s/'/&&/g")
 
       mysql -u root <<SQL
         CREATE DATABASE IF NOT EXISTS wordpressdb;
