@@ -13,8 +13,8 @@ Zero Docker · Two-drive automatic hourly & daily OS backups · Tested, one-clic
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL%203.0-blue.svg)](LICENSE)
 
 [Website](https://sovransystems.com) ·
-[Download ISO](https://downloads.sovransystems.com/Sovran_SystemsOS-1.3.1.iso) ·
-[SHA-256](https://downloads.sovransystems.com/Sovran_SystemsOS-1.3.1.iso.sha256) ·
+[Download ISO](https://downloads.sovransystems.com/Sovran_SystemsOS-1.3.2.iso) ·
+[SHA-256](https://downloads.sovransystems.com/Sovran_SystemsOS-1.3.2.iso.sha256) ·
 [Install](#install-sovranos) ·
 [Hardware & Storage](docs/HARDWARE.md) ·
 [Discussions](https://github.com/sovransystems/SovranOS/discussions)
@@ -75,15 +75,15 @@ Built-in control center available locally on desktop and — on **Bitcoin Full S
 ## Install SovranOS
 
 1. **Download ISO & checksum:**
-   [Sovran_SystemsOS-1.3.1.iso](https://downloads.sovransystems.com/Sovran_SystemsOS-1.3.1.iso) ·
-   [Sovran_SystemsOS-1.3.1.iso.sha256](https://downloads.sovransystems.com/Sovran_SystemsOS-1.3.1.iso.sha256) ·
+   [Sovran_SystemsOS-1.3.2.iso](https://downloads.sovransystems.com/Sovran_SystemsOS-1.3.2.iso) ·
+   [Sovran_SystemsOS-1.3.2.iso.sha256](https://downloads.sovransystems.com/Sovran_SystemsOS-1.3.2.iso.sha256) ·
    [`KEYS.asc`](KEYS.asc)
 2. **Verify GPG signature & SHA-256** *(macOS: `shasum -a 256`; Windows: `Get-FileHash -Algorithm SHA256`)*:
    ```bash
    # Fingerprint: B5BD 1140 B813 8FD3 1665 1AB9 E60B 3271 63B3 9619
    curl -fsSL https://raw.githubusercontent.com/sovransystems/SovranOS/main/KEYS.asc | gpg --import
-   gpg --verify Sovran_SystemsOS-1.3.1.iso.sha256.asc Sovran_SystemsOS-1.3.1.iso.sha256
-   sha256sum --check Sovran_SystemsOS-1.3.1.iso.sha256
+   gpg --verify Sovran_SystemsOS-1.3.2.iso.sha256.asc Sovran_SystemsOS-1.3.2.iso.sha256
+   sha256sum --check Sovran_SystemsOS-1.3.2.iso.sha256
    ```
 3. **Flash & install:** Write the ISO to a `16 GB+` USB drive (Balena Etcher or `dd`), disable **Secure Boot** in BIOS, boot from USB, and choose your free version. See **[`docs/HARDWARE.md`](docs/HARDWARE.md)** for the recommended **GMKtec M6 Ultra + 2 TB second SSD**, single-drive `≥2 TB` installs, headless CLI, and Proxmox/QEMU/VirtualBox VMs.
 
