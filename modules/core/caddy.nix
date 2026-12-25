@@ -66,6 +66,10 @@ in
     group = "caddy";
   };
 
+  # Allow Caddy to connect to PHP-FPM sockets owned by caddy:caddy or *:php
+  # without putting Caddy back into the root group.
+  users.users.caddy.extraGroups = lib.mkIf (config.services.caddy.enable && config.services.caddy.user == "caddy") [ "php" ];
+
   # Only open ports 80/443 when at least one domain-based service is active
   networking.firewall.allowedTCPPorts = lib.mkIf needsHttpsPorts [ 80 443 ];
   networking.firewall.allowedUDPPorts = lib.mkIf needsHttpsPorts [ 80 443 ];
@@ -137,7 +141,7 @@ EOF
 
 (sovran_security_headers) {
   header {
-    Strict-Transport-Security "max-age=31536000;"
+    Strict-Transport-Security "max-age=31536000"
     X-Content-Type-Options "nosniff"
     Referrer-Policy "strict-origin-when-cross-origin"
   }
@@ -172,8 +176,13 @@ $WORDPRESS {
   import sovran_security_headers
   encode gzip zstd
   root * /var/lib/www/wordpress
-  @blocked_files path /xmlrpc.php /wp-config.php /.*
+  @blocked_files path /wp-config.php /wp-config.php.* /.htaccess /.user.ini
+  @blocked_dotfiles {
+    path_regexp ^/\.
+    not path /.well-known /.well-known/*
+  }
   respond @blocked_files 403
+  respond @blocked_dotfiles 403
   php_fastcgi unix//run/phpfpm/wordpress.sock
   file_server
 }

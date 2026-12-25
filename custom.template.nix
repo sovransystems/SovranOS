@@ -54,6 +54,14 @@
   # ─── Custom Caddy virtual hosts ──────────────────────────
   # Uncomment and edit below to add your own Caddy sites:
   #
+  # If you define a custom services.phpfpm.pools.<name>, set socket permissions
+  # so Caddy (which runs in user/group caddy) can connect to the Unix socket:
+  #   services.phpfpm.pools.mypool.settings = {
+  #     "listen.owner" = "caddy";
+  #     "listen.group" = "caddy";
+  #     "listen.mode"  = "0660";
+  #   };
+  #
   # sovran_systemsOS.caddy.extraVirtualHosts = ''
   #   mysite.example.com {
   #     encode gzip zstd

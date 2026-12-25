@@ -1631,8 +1631,17 @@ def _check_domain_reachable(domain: str) -> dict:
             timeout=15,
         )
         status_code = result.stdout.strip()
-        if status_code and status_code.isdigit() and int(status_code) > 0:
-            return {"reachable": True, "status_code": int(status_code), "via_loopback": True}
+        if status_code and status_code.isdigit():
+            code = int(status_code)
+            if 200 <= code < 500:
+                return {"reachable": True, "status_code": code, "via_loopback": True}
+            if code >= 500:
+                return {
+                    "reachable": False,
+                    "status_code": code,
+                    "error": f"Server returned HTTP {code}",
+                    "via_loopback": True,
+                }
         return {"reachable": False, "error": result.stderr.strip() or "No response"}
     except subprocess.TimeoutExpired:
         return {"reachable": False, "error": "timeout"}

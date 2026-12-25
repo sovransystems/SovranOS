@@ -53,7 +53,8 @@ def test_nextcloud_verifies_sha256_and_avoids_shell_and_sql_interpolation() -> N
     assert "sha256sum -c -" in src
 
     # Parameterized psql role creation (no bash interpolation into SQL).
-    assert "psql -U postgres -v ON_ERROR_STOP=1 -v db_pass=\"$DB_PASS\" <<'SQL'" in src
+    assert "psql -U postgres -v ON_ERROR_STOP=1 -v db_user=\"$DB_USER\" -v db_pass=\"$DB_PASS\" <<'SQL'" in src
+    assert "format('ALTER ROLE %I WITH LOGIN PASSWORD %L', :'db_user', :'db_pass')" in src
     assert "format('ALTER ROLE %I WITH LOGIN PASSWORD %L', 'ncusr', :'db_pass')" in src
     assert "WITH LOGIN PASSWORD '$DB_PASS'" not in src
 

@@ -25,40 +25,160 @@ lib.mkIf config.sovran_systemsOS.services.nextcloud {
     after = [ "postgresql.service" "postgresql-setup.service" ];
     requires = [ "postgresql.service" "postgresql-setup.service" ];
     partOf = [ "postgresql.service" ];
-    before = [ "nextcloud-init.service" ];
+    before = [ "nextcloud-init.service" "phpfpm-nextcloud.service" ];
     wantedBy = [ "multi-user.target" ];
     serviceConfig = {
       Type = "oneshot";
       RemainAfterExit = true;
     };
-    path = [ config.services.postgresql.package pkgs.pwgen pkgs.coreutils ];
+    path = [ config.services.postgresql.package config.sovran_systemsOS.phpPackage pkgs.pwgen pkgs.coreutils ];
     script = ''
       set -euo pipefail
 
       SECRET_FILE="/var/lib/secrets/nextclouddb"
+      NC_CONFIG="/var/lib/www/nextcloud/config/config.php"
 
-      if [ ! -f "$SECRET_FILE" ]; then
-        mkdir -p /var/lib/secrets
+      write_secret_file() {
+        local target="$1"
+        local value="$2"
+        local tmp="''${target}.tmp.$$"
+        mkdir -p "$(dirname "$target")"
         (
           umask 077
-          pwgen -s 64 1 > "$SECRET_FILE"
+          printf '%s\n' "$value" > "$tmp"
         )
-        chmod 600 "$SECRET_FILE"
+        chmod 600 "$tmp"
+        mv -f -- "$tmp" "$target"
+      }
+
+      DB_PASS=""
+      if [ -f "$SECRET_FILE" ]; then
+        DB_PASS=$(cat "$SECRET_FILE")
+      fi
+      if [ -z "$DB_PASS" ]; then
+        DB_PASS=$(pwgen -s 64 1)
+        write_secret_file "$SECRET_FILE" "$DB_PASS"
       fi
 
-      DB_PASS=$(cat "$SECRET_FILE")
+      DB_USER="ncusr"
+      DB_NAME="nextclouddb"
+      CONFIG_HAS_PG="0"
+      CFG_DB_USER=""
+      CFG_DB_NAME=""
+      CFG_DB_PASS=""
+      CFG_DB_HOST="localhost"
 
-      psql -U postgres -v ON_ERROR_STOP=1 -v db_pass="$DB_PASS" <<'SQL'
+      # When Nextcloud is already installed (by SovranOS or pre-existing), read
+      # the actual DB credentials from config.php so PostgreSQL scram-sha-256
+      # auth always matches what PHP-FPM presents over loopback TCP. Previously,
+      # trust auth on 127.0.0.1/::1 masked missing, md5-hashed, or drifted passwords.
+      if [ -f "$NC_CONFIG" ]; then
+        while IFS= read -r -d "" kv; do
+          case "$kv" in
+            CONFIG_HAS_PG=*) CONFIG_HAS_PG="''${kv#CONFIG_HAS_PG=}" ;;
+            CFG_DB_USER=*)   CFG_DB_USER="''${kv#CFG_DB_USER=}" ;;
+            CFG_DB_NAME=*)   CFG_DB_NAME="''${kv#CFG_DB_NAME=}" ;;
+            CFG_DB_PASS=*)   CFG_DB_PASS="''${kv#CFG_DB_PASS=}" ;;
+            CFG_DB_HOST=*)   CFG_DB_HOST="''${kv#CFG_DB_HOST=}" ;;
+          esac
+        done < <(${config.sovran_systemsOS.phpPackage}/bin/php -r '
+          $cfg = @include $argv[1];
+          if (!is_array($cfg)) { exit(0); }
+          if (strtolower((string)($cfg["dbtype"] ?? "")) !== "pgsql") { exit(0); }
+          echo "CONFIG_HAS_PG=1\0";
+          echo "CFG_DB_USER=" . (string)($cfg["dbuser"] ?? "") . "\0";
+          echo "CFG_DB_NAME=" . (string)($cfg["dbname"] ?? "") . "\0";
+          echo "CFG_DB_PASS=" . (string)($cfg["dbpassword"] ?? "") . "\0";
+          echo "CFG_DB_HOST=" . (string)($cfg["dbhost"] ?? "localhost") . "\0";
+        ' "$NC_CONFIG")
+      fi
+
+      if [ "$CONFIG_HAS_PG" = "1" ]; then
+        if [ -n "$CFG_DB_USER" ]; then
+          DB_USER="$CFG_DB_USER"
+        fi
+        if [ -n "$CFG_DB_NAME" ]; then
+          DB_NAME="$CFG_DB_NAME"
+        fi
+
+        NEED_CONFIG_UPDATE="0"
+        if [ -z "$CFG_DB_HOST" ] || [[ "$CFG_DB_HOST" == /* ]] || [[ "$CFG_DB_HOST" == *":/"* ]]; then
+          # Unix-socket dbhost or empty host cannot authenticate under peer auth
+          # because PHP-FPM runs as OS user caddy while the DB role is ncusr/nextcloud.
+          CFG_DB_HOST="127.0.0.1"
+          NEED_CONFIG_UPDATE="1"
+        fi
+
+        if [ -n "$CFG_DB_PASS" ]; then
+          DB_PASS="$CFG_DB_PASS"
+          if [ "$DB_USER" = "ncusr" ] && { [ ! -f "$SECRET_FILE" ] || [ "$(cat "$SECRET_FILE")" != "$DB_PASS" ]; }; then
+            write_secret_file "$SECRET_FILE" "$DB_PASS"
+          fi
+        else
+          # Pre-existing Nextcloud with an empty DB password previously worked
+          # only under PostgreSQL trust auth. Generate a strong password for
+          # scram-sha-256 and persist it into config.php.
+          if [ "$DB_USER" != "ncusr" ] || [ -z "$DB_PASS" ]; then
+            DB_PASS=$(pwgen -s 64 1)
+          fi
+          if [ "$DB_USER" = "ncusr" ]; then
+            write_secret_file "$SECRET_FILE" "$DB_PASS"
+          fi
+          NEED_CONFIG_UPDATE="1"
+        fi
+
+        if [ "$NEED_CONFIG_UPDATE" = "1" ]; then
+          ${config.sovran_systemsOS.phpPackage}/bin/php -r '
+            $path = $argv[1];
+            $cfg = @include $path;
+            if (!is_array($cfg)) { exit(1); }
+            $st = @stat($path);
+            $mode = $st ? ($st[2] & 0777) : 0640;
+            $uid = $st ? $st[4] : -1;
+            $gid = $st ? $st[5] : -1;
+            $cfg["dbpassword"] = $argv[2];
+            $cfg["dbhost"] = $argv[3];
+            $export = "<?php" . "\n" . chr(36) . "CONFIG = " . var_export($cfg, true) . ";\n";
+            $tmp = $path . ".sovrantmp." . getmypid();
+            if (file_put_contents($tmp, $export) === false) { exit(1); }
+            @chmod($tmp, $mode);
+            if ($uid >= 0 && $gid >= 0) { @chown($tmp, $uid); @chgrp($tmp, $gid); }
+            if (!@rename($tmp, $path)) { @unlink($tmp); exit(1); }
+          ' "$NC_CONFIG" "$DB_PASS" "$CFG_DB_HOST"
+        fi
+      fi
+
+      psql -U postgres -v ON_ERROR_STOP=1 -v db_user="$DB_USER" -v db_pass="$DB_PASS" <<'SQL'
         SELECT CASE
-          WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ncusr')
-            THEN format('ALTER ROLE %I WITH LOGIN PASSWORD %L', 'ncusr', :'db_pass')
+          WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'db_user')
+            THEN format('ALTER ROLE %I WITH LOGIN PASSWORD %L', :'db_user', :'db_pass')
           ELSE
-            format('CREATE ROLE %I WITH LOGIN PASSWORD %L', 'ncusr', :'db_pass')
+            format('CREATE ROLE %I WITH LOGIN PASSWORD %L', :'db_user', :'db_pass')
         END \gexec
       SQL
 
-      if ! psql -U postgres -lqt | cut -d \| -f 1 | grep -qw "nextclouddb"; then
-        psql -U postgres -c "CREATE DATABASE nextclouddb WITH OWNER ncusr TEMPLATE template0 LC_COLLATE = 'C' LC_CTYPE = 'C';"
+      # Always keep the default ncusr role provisioned for fresh installs and
+      # SovranOS tooling even when config.php uses a different pre-existing user.
+      if [ "$DB_USER" != "ncusr" ]; then
+        psql -U postgres -v ON_ERROR_STOP=1 -v db_pass="$(cat "$SECRET_FILE")" <<'SQL'
+          SELECT CASE
+            WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ncusr')
+              THEN format('ALTER ROLE %I WITH LOGIN PASSWORD %L', 'ncusr', :'db_pass')
+            ELSE
+              format('CREATE ROLE %I WITH LOGIN PASSWORD %L', 'ncusr', :'db_pass')
+          END \gexec
+        SQL
+      fi
+
+      if [ "$CONFIG_HAS_PG" != "1" ] || [ "$DB_NAME" = "nextclouddb" ]; then
+        if ! psql -U postgres -lqt | cut -d \| -f 1 | grep -qw "nextclouddb"; then
+          psql -U postgres -v ON_ERROR_STOP=1 -v db_user="$DB_USER" <<'SQL'
+            SELECT format(
+              'CREATE DATABASE nextclouddb WITH OWNER %I TEMPLATE template0 LC_COLLATE %L LC_CTYPE %L',
+              :'db_user', 'C', 'C'
+            ) \gexec
+          SQL
+        fi
       fi
 
       # NOTE: autovacuum GUCs are SIGHUP-context, so they cannot be set
@@ -115,8 +235,8 @@ lib.mkIf config.sovran_systemsOS.services.nextcloud {
           echo "Downloading Nextcloud..."
           TEMP_DIR=$(mktemp -d)
           trap 'rm -rf "$TEMP_DIR"' EXIT
-          curl -fsSL --proto '=https' --tlsv1.2 -o "$TEMP_DIR/nextcloud.zip" "https://download.nextcloud.com/server/releases/latest.zip"
-          curl -fsSL --proto '=https' --tlsv1.2 -o "$TEMP_DIR/nextcloud.zip.sha256" "https://download.nextcloud.com/server/releases/latest.zip.sha256"
+          curl -fsSL --proto '=https' --tlsv1.2 -o "$TEMP_DIR/nextcloud.zip" "https://download.nextcloud.com/server/releases/latest.zip" --retry 3 --retry-delay 2
+          curl -fsSL --proto '=https' --tlsv1.2 -o "$TEMP_DIR/nextcloud.zip.sha256" "https://download.nextcloud.com/server/releases/latest.zip.sha256" --retry 3 --retry-delay 2
           EXPECTED_SHA256=$(cut -d' ' -f1 < "$TEMP_DIR/nextcloud.zip.sha256" | tr -d ' \t\r\n')
           if ! printf '%s' "$EXPECTED_SHA256" | grep -Eq '^[0-9a-fA-F]{64}$'; then
               echo "ERROR: Invalid Nextcloud SHA-256 checksum format" >&2
@@ -333,12 +453,30 @@ CREDS
     serviceConfig = {
       Type = "oneshot";
     };
-    path = [ config.services.postgresql.package pkgs.coreutils pkgs.shadow ];
+    path = [ config.services.postgresql.package config.sovran_systemsOS.phpPackage pkgs.coreutils pkgs.shadow ];
     script = ''
       set -euo pipefail
       INSTALL_DIR="/var/lib/www/nextcloud"
-      echo "Vacuuming nextclouddb..."
-      psql -U postgres -d nextclouddb -c "VACUUM (ANALYZE);"
+      NC_CONFIG="$INSTALL_DIR/config/config.php"
+      DB_NAME="nextclouddb"
+      if [ -f "$NC_CONFIG" ]; then
+        CFG_DB_NAME=""
+        while IFS= read -r -d "" kv; do
+          case "$kv" in
+            CFG_DB_NAME=*) CFG_DB_NAME="''${kv#CFG_DB_NAME=}" ;;
+          esac
+        done < <(${config.sovran_systemsOS.phpPackage}/bin/php -r '
+          $cfg = @include $argv[1];
+          if (is_array($cfg) && strtolower((string)($cfg["dbtype"] ?? "")) === "pgsql" && !empty($cfg["dbname"])) {
+            echo "CFG_DB_NAME=" . (string)$cfg["dbname"] . "\0";
+          }
+        ' "$NC_CONFIG")
+        if [ -n "$CFG_DB_NAME" ]; then
+          DB_NAME="$CFG_DB_NAME"
+        fi
+      fi
+      echo "Vacuuming $DB_NAME..."
+      psql -U postgres -d "$DB_NAME" -c "VACUUM (ANALYZE);"
       echo "Backfilling Nextcloud indices..."
       /run/wrappers/bin/su -s /bin/sh caddy -c "
         php $INSTALL_DIR/occ db:add-missing-indices
@@ -385,16 +523,22 @@ CREDS
       "pm.max_requests" = 500;
       "clear_env" = "no";
       "listen" = "/run/phpfpm/nextcloud.sock";
+      "listen.owner" = "caddy";
+      "listen.group" = "caddy";
+      "listen.mode" = "0660";
     };
   };
 
   # Hold the Nextcloud database client until PostgreSQL's automatic major
-  # upgrade, extension updates, and initial statistics passes are complete.
+  # upgrade, extension updates, credential sync, and initial statistics passes
+  # are complete.
   systemd.services.phpfpm-nextcloud = {
-    after = [ "postgresql.service" "postgresql-setup.service" ];
+    after = [ "postgresql.service" "postgresql-setup.service" "nextcloud-db-init.service" ];
     requires = [ "postgresql-setup.service" ];
+    wants = [ "nextcloud-db-init.service" ];
     # Stop/restart the app pool with PostgreSQL so clients cannot reconnect
-    # during the migration; After=setup delays it until maintenance succeeds.
+    # during the migration; After=setup and nextcloud-db-init delay it until
+    # maintenance and credential sync succeed.
     partOf = [ "postgresql.service" ];
     restartTriggers = [
       (pkgs.writeText "postgresql-major-trigger" config.services.postgresql.package.psqlSchema)

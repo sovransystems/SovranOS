@@ -19,6 +19,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CONFIG_NIX = REPO_ROOT / "configuration.nix"
 SYNAPSE_NIX = REPO_ROOT / "modules" / "synapse.nix"
+NEXTCLOUD_NIX = REPO_ROOT / "modules" / "nextcloud.nix"
 
 
 def _extract_pg_block(src: str) -> str:
@@ -93,3 +94,18 @@ def test_synapse_uses_unix_socket_peer_auth() -> None:
     assert 'host = "127.0.0.1";' not in db_block
     assert 'user = "matrix-synapse";' in db_block
     assert 'database = "matrix-synapse";' in db_block
+
+
+def test_nextcloud_syncs_postgres_credentials_for_scram_and_orders_phpfpm() -> None:
+    src = NEXTCLOUD_NIX.read_text(encoding="utf-8")
+
+    # nextcloud-db-init reads existing config.php credentials so pre-existing and
+    # drifted installs receive matching scram-sha-256 role passwords.
+    assert "/var/lib/www/nextcloud/config/config.php" in src
+    assert "ALTER ROLE %I WITH LOGIN PASSWORD %L" in src
+    assert "CREATE ROLE %I WITH LOGIN PASSWORD %L" in src
+    assert "''" not in src.split("systemd.services.nextcloud-db-init")[1].split("systemd.services.nextcloud-init")[0].split("script = ''", 1)[1].rsplit("'';", 1)[0].replace("''${", "")
+
+    # phpfpm-nextcloud starts only after nextcloud-db-init has synchronized auth.
+    phpfpm_block = src.split("systemd.services.phpfpm-nextcloud", 1)[1]
+    assert '"nextcloud-db-init.service"' in phpfpm_block

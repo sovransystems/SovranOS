@@ -68,17 +68,17 @@ class DomainCheckRequest(BaseModel):
 
 
 def _ensure_domains_dir() -> None:
-    """Create DOMAINS_DIR if needed and ensure it is owned by caddy:root."""
+    """Create DOMAINS_DIR if needed and ensure it is owned by caddy:caddy."""
     os.makedirs(DOMAINS_DIR, exist_ok=True)
     try:
         pw = pwd.getpwnam("caddy")
-        os.chown(DOMAINS_DIR, pw.pw_uid, 0)
+        os.chown(DOMAINS_DIR, pw.pw_uid, pw.pw_gid)
     except KeyError:
         pass
 
 
 def _chown_to_caddy(path: str) -> None:
-    """Set the owner of a file to caddy:root (best-effort)."""
+    """Set the owner of a file to caddy:caddy (best-effort)."""
     # CodeQL path-injection: ensure path is inside DOMAINS_DIR or is NJALLA_SCRIPT
     try:
         base_dir = os.path.abspath(DOMAINS_DIR)
@@ -87,7 +87,7 @@ def _chown_to_caddy(path: str) -> None:
         if abs_path != njalla_file and not abs_path.startswith(base_dir + os.sep):
             return
         pw = pwd.getpwnam("caddy")
-        os.chown(abs_path, pw.pw_uid, 0)
+        os.chown(abs_path, pw.pw_uid, pw.pw_gid)
     except (KeyError, ValueError, OSError):
         pass
 

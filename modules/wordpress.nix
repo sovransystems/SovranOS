@@ -91,8 +91,8 @@ lib.mkIf config.sovran_systemsOS.services.wordpress {
           echo "Downloading WordPress..."
           TEMP_DIR=$(mktemp -d)
           trap 'rm -rf "$TEMP_DIR"' EXIT
-          curl -fsSL --proto '=https' --tlsv1.2 -o "$TEMP_DIR/wordpress.zip" "https://wordpress.org/latest.zip"
-          curl -fsSL --proto '=https' --tlsv1.2 -o "$TEMP_DIR/wordpress.zip.sha1" "https://wordpress.org/latest.zip.sha1"
+          curl -fsSL --proto '=https' --tlsv1.2 -o "$TEMP_DIR/wordpress.zip" "https://wordpress.org/latest.zip" --retry 3 --retry-delay 2
+          curl -fsSL --proto '=https' --tlsv1.2 -o "$TEMP_DIR/wordpress.zip.sha1" "https://wordpress.org/latest.zip.sha1" --retry 3 --retry-delay 2
           EXPECTED_SHA1=$(tr -d ' \t\r\n' < "$TEMP_DIR/wordpress.zip.sha1")
           if ! printf '%s' "$EXPECTED_SHA1" | grep -Eq '^[0-9a-fA-F]{40}$'; then
               echo "ERROR: Invalid WordPress SHA-1 checksum format" >&2
@@ -236,6 +236,9 @@ CREDS
       "pm.max_requests" = 500;
       "clear_env" = "no";
       "listen" = "/run/phpfpm/wordpress.sock";
+      "listen.owner" = "caddy";
+      "listen.group" = "caddy";
+      "listen.mode" = "0660";
     };
   };
 

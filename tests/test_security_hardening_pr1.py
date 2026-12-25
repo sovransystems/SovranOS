@@ -28,15 +28,20 @@ class TestCaddyHardening(unittest.TestCase):
     def test_wordpress_does_not_enable_directory_browsing(self):
         self.assertNotIn("file_server browse", self.caddy)
 
-    def test_wordpress_blocks_sensitive_files(self):
-        self.assertIn("/xmlrpc.php", self.caddy)
+    def test_wordpress_blocks_sensitive_files_without_breaking_xmlrpc_or_well_known(self):
+        # wp-config.php and dotfiles (except /.well-known) are blocked,
+        # while /xmlrpc.php remains accessible for Jetpack / WP mobile apps.
+        self.assertNotIn("@blocked_files path /xmlrpc.php", self.caddy)
         self.assertIn("/wp-config.php", self.caddy)
-        self.assertIn("/.*", self.caddy)
+        self.assertIn("path_regexp ^/\\.", self.caddy)
+        self.assertIn("not path /.well-known /.well-known/*", self.caddy)
         self.assertIn("respond @blocked_files 403", self.caddy)
+        self.assertIn("respond @blocked_dotfiles 403", self.caddy)
 
     def test_public_vhosts_import_security_headers(self):
         self.assertIn("(sovran_security_headers)", self.caddy)
-        self.assertIn("Strict-Transport-Security", self.caddy)
+        self.assertIn('Strict-Transport-Security "max-age=31536000"', self.caddy)
+        self.assertNotIn('Strict-Transport-Security "max-age=31536000;"', self.caddy)
         self.assertIn("X-Content-Type-Options", self.caddy)
         self.assertIn("Referrer-Policy", self.caddy)
         # All 7 public domain vhosts import the shared security header snippet.

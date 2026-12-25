@@ -601,7 +601,7 @@ def _atomic_write_text(
         if owner_user:
             try:
                 pw = pwd.getpwnam(owner_user)
-                os.chown(tmp_path, pw.pw_uid, 0)
+                os.chown(tmp_path, pw.pw_uid, pw.pw_gid)
             except (KeyError, PermissionError, OSError):
                 pass
         os.replace(tmp_path, target_path)
