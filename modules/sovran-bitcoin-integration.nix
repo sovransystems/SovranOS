@@ -175,6 +175,26 @@ in {
     requires = lib.mkForce [ ];
   };
 
+  # Keep NBXplorer and BTCPay Server ordered behind postgresql-setup.service and
+  # cleanly restarted when PostgreSQL restarts or performs a major upgrade.
+  systemd.services.nbxplorer = lib.mkIf (cfg.services.bitcoin && config.services.nbxplorer.enable && config.services.postgresql.enable) {
+    after = [ "postgresql.service" "postgresql-setup.service" ];
+    requires = [ "postgresql-setup.service" ];
+    partOf = [ "postgresql.service" ];
+    restartTriggers = [
+      (pkgs.writeText "postgresql-major-trigger" config.services.postgresql.package.psqlSchema)
+    ];
+  };
+
+  systemd.services.btcpayserver = lib.mkIf (cfg.services.bitcoin && config.services.btcpayserver.enable && config.services.postgresql.enable) {
+    after = [ "postgresql.service" "postgresql-setup.service" "nbxplorer.service" ];
+    requires = [ "postgresql-setup.service" ];
+    partOf = [ "postgresql.service" ];
+    restartTriggers = [
+      (pkgs.writeText "postgresql-major-trigger" config.services.postgresql.package.psqlSchema)
+    ];
+  };
+
   # ── 4. Permission fixup for Second_Drive (two-drive layout only) ──
   # In single-drive mode, Sovran_Bitcoin's bitcoind/electrs modules manage
   # /var/lib/bitcoind and /var/lib/electrs directly via systemd.tmpfiles.rules.
