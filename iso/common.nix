@@ -27,7 +27,7 @@ in
   ];
 
   # Dynamic ISO filename with version
-  image.baseName = lib.mkForce "Sovran_SystemsOS-${cleanVersion}";
+  image.baseName = lib.mkForce "SovranOS-${cleanVersion}";
   isoImage.splashImage = ./assets/splash-logo.png;
 
   services.gnome.gnome-initial-setup.enable = false;

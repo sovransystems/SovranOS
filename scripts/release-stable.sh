@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # release-stable.sh
-# Automated stable release script for Sovran_SystemsOS
+# Automated stable release script for SovranOS
 #
 # Features:
 # - Detects latest tag and suggests next version
@@ -67,7 +67,7 @@ GITEA_REMOTE=$(detect_remote "$GITEA_REMOTE_DEFAULT" "sovransystems\|gitea")
 GITHUB_REMOTE=$(detect_remote "$GITHUB_REMOTE_DEFAULT" "github")
 
 echo -e "${BLUE}╔════════════════════════════════════════════════════════════╗${NC}"
-echo -e "${BLUE}║     Sovran_SystemsOS Automated Stable Release Script       ║${NC}"
+echo -e "${BLUE}║       SovranOS Automated Stable Release Script             ║${NC}"
 echo -e "${BLUE}╚════════════════════════════════════════════════════════════╝${NC}"
 echo
 
@@ -283,7 +283,7 @@ if [[ -z "$RELEASE_MESSAGE" ]]; then
     if [[ -n "$input_msg" ]]; then
         RELEASE_MESSAGE="$input_msg"
     else
-        RELEASE_MESSAGE="Sovran_SystemsOS ${TAG} — Stable Release"
+        RELEASE_MESSAGE="SovranOS ${TAG} — Stable Release"
     fi
 fi
 
@@ -438,7 +438,7 @@ echo -e "${BLUE}Generating draft release notes from ${NOTES_SOURCE}...${NC}"
 NOTES_FILE="$(mktemp "/tmp/release-notes-${TAG}.XXXXXX.md")"
 trap 'rm -f "$NOTES_FILE"' EXIT
 {
-    echo "## Sovran_SystemsOS ${TAG}"
+    echo "## SovranOS ${TAG}"
     echo
     echo "${RELEASE_MESSAGE}"
     echo
@@ -552,7 +552,7 @@ echo
 echo -e "${BLUE}Step 3: Creating annotated tag ${TAG} on ${RELEASE_COMMIT}...${NC}"
 git tag -a "$TAG" -m "${RELEASE_MESSAGE}
 
-- Stable release of Sovran_SystemsOS
+- Stable release of SovranOS
 - See the commit history for full details" "$RELEASE_COMMIT"
 
 git push "$GITHUB_REMOTE" "$TAG"
@@ -577,7 +577,9 @@ echo -e "  ${GREEN}✓${NC} ${TAG} points to the final release commit on GitHub 
 echo
 echo -e "${BLUE}Step 4: Creating GitHub release...${NC}"
 
-title_suffix="${RELEASE_MESSAGE#Sovran_SystemsOS v* — }"
+title_suffix="${RELEASE_MESSAGE#SovranOS v* — }"
+title_suffix="${title_suffix#SovranOS * — }"
+title_suffix="${title_suffix#Sovran_SystemsOS v* — }"
 title_suffix="${title_suffix#Sovran_SystemsOS * — }"
 gh release create "$TAG" \
     --repo sovransystems/SovranOS \
@@ -591,6 +593,7 @@ echo -e "  ${GREEN}✓${NC} GitHub release created successfully"
 echo
 echo -e "${BLUE}Step 5: Creating Gitea release via API...${NC}"
 
+# Gitea repository slug (still hosted at Sovran_Systems/Sovran_SystemsOS)
 GITEA_REPO="Sovran_Systems/Sovran_SystemsOS"
 
 # Build JSON safely because release notes may contain quotes and newlines.

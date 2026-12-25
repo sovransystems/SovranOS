@@ -20,7 +20,7 @@
 #   ISO_OUT_DIR        - dir for the build symlink + ISO + checksum
 #                        (default: ~/Sovran-builds)
 #   ISO_CONFIG         - flake attr holding the ISO (default:
-#                        nixosConfigurations.sovran_systemsos-iso)
+#                        nixosConfigurations.sovranos-iso)
 #   GPG_KEY_ID         - GPG key ID/fingerprint used with --sign
 #   GITHUB_REPO        - GitHub repo slug used with --attach-release
 #                        (default: sovransystems/SovranOS)
@@ -63,7 +63,7 @@ if [ ! -f VERSION ]; then
     exit 1
 fi
 VERSION=$(cat VERSION | tr -d '\n\r ')
-ISO_NAME="Sovran_SystemsOS-${VERSION}.iso"
+ISO_NAME="SovranOS-${VERSION}.iso"
 SHA_NAME="${ISO_NAME}.sha256"
 
 # Output directory OUTSIDE the repo (override with ISO_OUT_DIR)
@@ -76,7 +76,7 @@ ASC_PATH="${SHA_PATH}.asc"
 RESULT_LINK="$OUT_DIR/result"
 
 # Flake attribute that produces the ISO image
-ISO_ATTR="${ISO_CONFIG:-nixosConfigurations.sovran_systemsos-iso}"
+ISO_ATTR="${ISO_CONFIG:-nixosConfigurations.sovranos-iso}"
 
 # Flake reference used for the build. "path:" (not a bare ".") so gitignored
 # files under iso/secrets/ are included -- a bare "." ref only sees files
@@ -98,7 +98,7 @@ for arg in "$@"; do
 done
 
 echo -e "${BLUE}╔════════════════════════════════════════════════════════════╗${NC}"
-echo -e "${BLUE}║      Sovran_SystemsOS CDN ISO Packaging & Upload Tool      ║${NC}"
+echo -e "${BLUE}║         SovranOS CDN ISO Packaging & Upload Tool         ║${NC}"
 echo -e "${BLUE}╚════════════════════════════════════════════════════════════╝${NC}"
 echo -e "  Version : ${CYAN}${VERSION}${NC}"
 echo -e "  ISO     : ${CYAN}${ISO_NAME}${NC}"

@@ -64,10 +64,10 @@ class ReleaseSigningTests(unittest.TestCase):
             self.fail(f"Failed to generate ephemeral GPG key: {res.stderr}")
 
         # Build a realistic dummy ISO + relative .sha256 file
-        self.iso = self.tmp / "Sovran_SystemsOS-9.9.9.iso"
+        self.iso = self.tmp / "SovranOS-9.9.9.iso"
         self.iso.write_bytes(b"sovran-test-iso-payload\n")
         digest = hashlib.sha256(self.iso.read_bytes()).hexdigest()
-        self.sha = self.tmp / "Sovran_SystemsOS-9.9.9.iso.sha256"
+        self.sha = self.tmp / "SovranOS-9.9.9.iso.sha256"
         self.sha.write_text(f"{digest}  {self.iso.name}\n", encoding="utf-8")
 
     def tearDown(self):
@@ -126,7 +126,7 @@ class ReleaseSigningTests(unittest.TestCase):
     def test_rejects_absolute_path_in_checksum_file(self):
         bad_sha = self.tmp / "bad.sha256"
         digest = hashlib.sha256(self.iso.read_bytes()).hexdigest()
-        bad_sha.write_text(f"{digest}  /home/builder/Sovran_SystemsOS-9.9.9.iso\n", encoding="utf-8")
+        bad_sha.write_text(f"{digest}  /home/builder/SovranOS-9.9.9.iso\n", encoding="utf-8")
 
         res = subprocess.run(
             ["bash", str(SIGN_SCRIPT), str(bad_sha)],

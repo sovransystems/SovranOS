@@ -68,7 +68,7 @@ sudo sovran-install-headless.sh --disk /dev/vda --role node --prune             
 ```bash
 qemu-img create -f qcow2 /tmp/sovran-os.qcow2 300G
 qemu-system-x86_64 -enable-kvm -m 8192 -smp 4 -cpu host \
-  -cdrom Sovran_SystemsOS-*.iso -drive file=/tmp/sovran-os.qcow2,format=qcow2,if=virtio \
+  -cdrom SovranOS-*.iso -drive file=/tmp/sovran-os.qcow2,format=qcow2,if=virtio \
   -netdev user,id=net0,hostfwd=tcp::8937-:8937 -device virtio-net-pci,netdev=net0
 ```
 

@@ -20,6 +20,10 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = REPO_ROOT / "scripts"
 README = (
+    "[ISO](https://downloads.sovransystems.com/SovranOS-{v}.iso)\n"
+    "[SHA](https://downloads.sovransystems.com/SovranOS-{v}.iso.sha256)\n"
+)
+LEGACY_README = (
     "[ISO](https://downloads.sovransystems.com/Sovran_SystemsOS-{v}.iso)\n"
     "[SHA](https://downloads.sovransystems.com/Sovran_SystemsOS-{v}.iso.sha256)\n"
 )
@@ -70,7 +74,7 @@ class UpdateDownloadLinksTests(unittest.TestCase):
         self.addCleanup(server.shutdown)
         self.env["DOWNLOAD_BASE_URL"] = f"http://127.0.0.1:{server.server_port}"
 
-        self.iso = "Sovran_SystemsOS-1.3.1.iso"
+        self.iso = "SovranOS-1.3.1.iso"
         data = b"iso contents"
         (self.out / self.iso).write_bytes(data)
         (self.out / f"{self.iso}.sha256").write_text(
@@ -219,6 +223,22 @@ class UpdateDownloadLinksTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.published_readme(), README.format(v="1.3.1"))
 
+    def test_migrates_legacy_sovran_systemsos_readme_links_to_sovranos(self):
+        # Start from a README still linking to Sovran_SystemsOS-1.3.2.iso
+        (self.repo / "README.md").write_text(LEGACY_README.format(v="1.3.0"))
+        self.git("commit", "-qam", "legacy readme")
+        self.git("push", "-q", "github", "main")
+        self.git("push", "-q", "gitea", "main:staging-dev", "main:stable")
+
+        self.upload()
+        result = self.run_script()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.published_readme(), README.format(v="1.3.1"))
+        # Running it again is idempotent (no extra commit).
+        tip = self.tip("github", "main")
+        self.assertEqual(self.run_script().returncode, 0)
+        self.assertEqual(self.tip("github", "main"), tip)
+
 
 class ReleaseFlowTests(unittest.TestCase):
     def test_links_change_after_the_upload_not_at_release(self):
@@ -227,6 +247,27 @@ class ReleaseFlowTests(unittest.TestCase):
         upload = (SCRIPTS / "upload-cdn.sh").read_text(encoding="utf-8")
         self.assertGreater(upload.index('/update-download-links.sh" "$VERSION"'),
                            upload.index("Upload complete."))
+
+    def test_iso_and_release_pipeline_use_sovranos_branding(self):
+        common = (REPO_ROOT / "iso" / "common.nix").read_text(encoding="utf-8")
+        upload = (SCRIPTS / "upload-cdn.sh").read_text(encoding="utf-8")
+        sign = (SCRIPTS / "sign-release.sh").read_text(encoding="utf-8")
+        update_links = (SCRIPTS / "update-download-links.sh").read_text(encoding="utf-8")
+        release = (SCRIPTS / "release-stable.sh").read_text(encoding="utf-8")
+        flake = (REPO_ROOT / "flake.nix").read_text(encoding="utf-8")
+
+        self.assertIn('image.baseName = lib.mkForce "SovranOS-${cleanVersion}";', common)
+        self.assertIn('ISO_NAME="SovranOS-${VERSION}.iso"', upload)
+        self.assertIn('ISO_ATTR="${ISO_CONFIG:-nixosConfigurations.sovranos-iso}"', upload)
+        self.assertIn('SHA_PATH="${OUT_DIR}/SovranOS-${VERSION}.iso.sha256"', sign)
+        self.assertIn('ISO_NAME="SovranOS-${VERSION}.iso"', update_links)
+        self.assertIn('RELEASE_MESSAGE="SovranOS ${TAG} — Stable Release"', release)
+        self.assertIn('echo "## SovranOS ${TAG}"', release)
+        # Gitea repository slug still lives at Sovran_Systems/Sovran_SystemsOS.
+        self.assertIn('GITEA_REPO="Sovran_Systems/Sovran_SystemsOS"', release)
+        # Legacy flake aliases must remain so existing installs upgrade seamlessly.
+        self.assertIn("nixosModules.Sovran_SystemsOS = self.nixosModules.SovranOS;", flake)
+        self.assertIn("nixosConfigurations.sovranos-iso = self.nixosConfigurations.sovran_systemsos-iso;", flake)
 
 
 if __name__ == "__main__":
