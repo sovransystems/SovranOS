@@ -13,8 +13,9 @@
 #   - the ISO, .sha256, .sha256.asc -> $ISO_OUT_DIR
 # The repo working tree stays completely clean.
 #
-# After --upload, update-download-links.sh checks that the new files are online
-# and only then points the README download links at them.
+# After --upload, update-cdn-manifest.sh verifies the uploaded files are online
+# and complete before publishing latest.json, and update-download-links.sh
+# checks the same files before pointing the README download links at them.
 #
 # Environment variables (optional):
 #   ISO_OUT_DIR        - dir for the build symlink + ISO + checksum
@@ -34,6 +35,8 @@
 #   CDN_RSYNC_TARGET   - rsync destination (e.g. user@server:/var/www/downloads/)
 #   CDN_RCLONE_REMOTE  - rclone remote target (e.g. s3:my-bucket/downloads/)
 #   CDN_UPLOAD_CMD     - custom upload command
+#   CDN_MANIFEST_CMD   - custom command to publish $MANIFEST_PATH as latest.json
+#                        (when CDN_RSYNC_TARGET is unset)
 #
 # Notes on finding the ISO:
 #   A Nix build result is a SYMLINK to an immutable /nix/store path, and the
@@ -247,7 +250,7 @@ if [ "$DO_UPLOAD" -eq 1 ]; then
 
     if [ -n "${CDN_RSYNC_TARGET:-}" ]; then
         echo -e "  Uploading via rsync to ${CDN_RSYNC_TARGET}..."
-        rsync -avP "${UPLOAD_FILES[@]}" "${CDN_RSYNC_TARGET}"
+        rsync -avP --delay-updates "${UPLOAD_FILES[@]}" "${CDN_RSYNC_TARGET}"
         UPLOADED=1
     fi
 
@@ -266,7 +269,16 @@ if [ "$DO_UPLOAD" -eq 1 ]; then
         echo -e "  ${GREEN}✓${NC} Upload complete."
 
         echo
-        echo -e "${BLUE}Step 5: Updating README download links...${NC}"
+        echo -e "${BLUE}Step 5: Updating CDN download manifest (latest.json)...${NC}"
+        if ! ISO_OUT_DIR="$OUT_DIR" "$SCRIPT_DIR/update-cdn-manifest.sh" "$VERSION"; then
+            echo -e "${RED}The upload finished, but latest.json could not be updated.${NC}" >&2
+            echo -e "  Fix the problem above, then run (no need to upload again):" >&2
+            echo -e "    ./scripts/update-cdn-manifest.sh ${VERSION}" >&2
+            exit 1
+        fi
+
+        echo
+        echo -e "${BLUE}Step 6: Updating README download links...${NC}"
         if ! ISO_OUT_DIR="$OUT_DIR" "$SCRIPT_DIR/update-download-links.sh" "$VERSION"; then
             echo -e "${RED}The upload finished, but the README links were not fully updated.${NC}" >&2
             echo -e "  Fix the problem above, then run (no need to upload again):" >&2
