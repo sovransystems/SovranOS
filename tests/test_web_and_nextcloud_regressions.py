@@ -18,12 +18,17 @@ def _read(*parts: str) -> str:
 
 
 def _extract_nix_indented_script(block_text: str) -> str:
-    """Extract a Nix indented string ''...'' body and unescape ''${ -> ${."""
+    """Extract a Nix indented string ''...'' body, strip Nix's common indent, and unescape ''${ -> ${."""
     m = re.search(r"script\s*=\s*''(.*?)'';", block_text, re.S)
     assert m is not None, "Could not locate Nix indented script string"
-    body = m.group(1)
-    assert "''" not in body.replace("''${", ""), "Unescaped '' inside Nix indented string"
-    return body.replace("''${", "${")
+    raw = m.group(1)
+    assert "''" not in raw.replace("''${", ""), "Unescaped '' inside Nix indented string"
+    # Nix strips the common leading whitespace of all non-empty lines in an indented string.
+    lines = raw.splitlines()
+    indents = [len(line) - len(line.lstrip(" ")) for line in lines if line.strip()]
+    min_indent = min(indents) if indents else 0
+    stripped = "\n".join(line[min_indent:] if len(line) >= min_indent and line.strip() else "" for line in lines) + "\n"
+    return stripped.replace("''${", "${")
 
 
 def test_phpfpm_pools_grant_socket_access_to_caddy_user_and_group() -> None:
@@ -40,8 +45,16 @@ def test_phpfpm_pools_grant_socket_access_to_caddy_user_and_group() -> None:
         assert '"listen.mode" = "0660";' in pool_block
 
     assert 'config.services.caddy.enable && config.services.caddy.user == "caddy"' in caddy
-    assert 'users.users.caddy.extraGroups = lib.mkIf' in caddy
-    assert '[ "php" ];' in caddy
+    # Must wrap the entire users.users attrset in lib.mkIf, NOT leaf-level
+    # users.users.caddy.extraGroups = lib.mkIf ..., which instantiates an
+    # incomplete users.users.caddy submodule when services.caddy.enable is false
+    # (failing NixOS assertions on the desktop role).
+    assert "users.users.caddy.extraGroups = lib.mkIf" not in caddy
+    assert re.search(
+        r"users\.users\s*=\s*lib\.mkIf\s*\([^)]*config\.services\.caddy\.enable\s*&&\s*config\.services\.caddy\.user\s*==\s*\"caddy\"\)\s*\{\s*caddy\.extraGroups\s*=\s*\[\s*\"php\"\s*\];\s*\}\s*;",
+        caddy,
+        re.S,
+    ), "Expected users.users = lib.mkIf (...) { caddy.extraGroups = [ \"php\" ]; }; in caddy.nix"
     assert 'users.groups.php = {};' in php
     assert '"listen.owner" = "caddy";' in custom_template
     assert '"listen.group" = "caddy";' in custom_template
