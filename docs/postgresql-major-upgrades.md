@@ -1,6 +1,6 @@
 # PostgreSQL Major-Version Upgrades
 
-SovranOS runs one shared PostgreSQL cluster for services such as Matrix Synapse and Nextcloud. **Upgrades are automatic** — normal users do not need to run `pg_upgrade` manually.
+SovranOS runs one shared PostgreSQL cluster for services such as Matrix Synapse, Nextcloud, and BTCPay Server / NBXplorer. **Upgrades are automatic** — normal users do not need to run `pg_upgrade` manually.
 
 ## Normal automatic path
 
@@ -8,7 +8,7 @@ When a SovranOS update bumps `services.postgresql.package` (explicitly pinned to
 
 - Keeps previous PostgreSQL binaries (14+) in closure and validates with `pg_upgrade --check --copy` (preserving the untouched old data directory; requires old cluster size + ~10% + 1 GiB free).
 - Matches source locale, encoding, and checksum settings (`--no-data-checksums` when the source cluster had checksums disabled).
-- Runs `update_extensions.sql`, `vacuumdb --all --analyze-in-stages --missing-stats-only`, and `vacuumdb --all --analyze-only` via `postgresql-setup.service` before Synapse and Nextcloud reconnect.
+- Runs `update_extensions.sql`, `vacuumdb --all --analyze-in-stages --missing-stats-only`, and `vacuumdb --all --analyze-only` via `postgresql-setup.service` before Synapse, Nextcloud, NBXplorer, and BTCPay Server reconnect.
 - Stops safely on any check failure without modifying the old cluster (boot the previous NixOS generation if needed).
 
 **Inspect status or logs (if troubleshooting):**

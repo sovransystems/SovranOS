@@ -212,10 +212,18 @@
       # Unix socket via kernel SO_PEERCRED, without exposing trust auth.
       root_as_postgres root postgres
       root_as_postgres postgres postgres
+      # BTCPay Server runs as OS user `btcpayserver` and connects to NBXplorer's
+      # PostgreSQL database (`Database=nbxplorer`, `User ID=nbxplorer`) over
+      # /run/postgresql, while nbxplorer.service runs as OS user `nbxplorer`.
+      # Map only those two OS users to role `nbxplorer`, scoped strictly to the
+      # `nbxplorer` database in authentication below.
+      nbxplorer_peer nbxplorer nbxplorer
+      nbxplorer_peer btcpayserver nbxplorer
     '';
     authentication = lib.mkForce ''
       # TYPE  DATABASE  USER      ADDRESS       METHOD
       local   all       postgres                peer map=root_as_postgres
+      local   nbxplorer nbxplorer               peer map=nbxplorer_peer
       local   all       all                     peer
       host    all       all       127.0.0.1/32  scram-sha-256
       host    all       all       ::1/128       scram-sha-256
