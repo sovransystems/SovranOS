@@ -67,8 +67,14 @@ in
   };
 
   # Allow Caddy to connect to PHP-FPM sockets owned by caddy:caddy or *:php
-  # without putting Caddy back into the root group.
-  users.users.caddy.extraGroups = lib.mkIf (config.services.caddy.enable && config.services.caddy.user == "caddy") [ "php" ];
+  # without putting Caddy back into the root group. Keep the mkIf on the
+  # entire users.users attrset so NixOS does not instantiate an incomplete
+  # users.users.caddy submodule when services.caddy.enable is false (e.g. on
+  # the Desktop Only role, where the caddy NixOS module does not create the
+  # caddy system user).
+  users.users = lib.mkIf (config.services.caddy.enable && config.services.caddy.user == "caddy") {
+    caddy.extraGroups = [ "php" ];
+  };
 
   # Only open ports 80/443 when at least one domain-based service is active
   networking.firewall.allowedTCPPorts = lib.mkIf needsHttpsPorts [ 80 443 ];

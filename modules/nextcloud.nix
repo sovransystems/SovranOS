@@ -167,7 +167,7 @@ lib.mkIf config.sovran_systemsOS.services.nextcloud {
             ELSE
               format('CREATE ROLE %I WITH LOGIN PASSWORD %L', 'ncusr', :'db_pass')
           END \gexec
-        SQL
+      SQL
       fi
 
       if [ "$CONFIG_HAS_PG" != "1" ] || [ "$DB_NAME" = "nextclouddb" ]; then
@@ -177,7 +177,7 @@ lib.mkIf config.sovran_systemsOS.services.nextcloud {
               'CREATE DATABASE nextclouddb WITH OWNER %I TEMPLATE template0 LC_COLLATE %L LC_CTYPE %L',
               :'db_user', 'C', 'C'
             ) \gexec
-          SQL
+      SQL
         fi
       fi
 
