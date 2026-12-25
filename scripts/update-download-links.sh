@@ -41,7 +41,7 @@ VERSION="${VERSION#v}"
 
 OUT_DIR="${ISO_OUT_DIR:-$HOME/Sovran-builds}"
 BASE_URL="${DOWNLOAD_BASE_URL:-https://downloads.sovransystems.com}"
-ISO_NAME="Sovran_SystemsOS-${VERSION}.iso"
+ISO_NAME="SovranOS-${VERSION}.iso"
 
 # Same remote detection as release-stable.sh.
 detect_remote() {
@@ -93,16 +93,20 @@ branch_tip() {
 # readme_commit COMMIT -> prints COMMIT with its README links updated, or COMMIT
 # itself when they already are.
 readme_commit() {
-    local base="$1" tree="$WORK_DIR/tree" old newest
+    local base="$1" tree="$WORK_DIR/tree" old_link old_ver newest
     git worktree add --quiet --detach "$tree" "$base" >&2
-    old=$(grep -oE 'Sovran_SystemsOS-[0-9]+\.[0-9]+\.[0-9]+\.iso' "$tree/README.md" \
-        | head -n 1 | sed 's/Sovran_SystemsOS-//; s/\.iso//' || true)
-    [[ -n "$old" ]] || die "no versioned ISO link found in README.md."
-    if [[ "$old" != "$VERSION" ]]; then
-        newest=$(printf '%s\n' "$old" "$VERSION" | sort -V | tail -n 1)
+    # Match both the current SovranOS-<ver>.iso name and legacy
+    # Sovran_SystemsOS-<ver>.iso links so the first SovranOS release migrates
+    # README.md automatically once the new ISO is online on the CDN.
+    old_link=$(grep -oE '(SovranOS|Sovran_SystemsOS)-[0-9]+\.[0-9]+\.[0-9]+\.iso' "$tree/README.md" \
+        | head -n 1 || true)
+    [[ -n "$old_link" ]] || die "no versioned ISO link found in README.md."
+    old_ver=$(printf '%s' "$old_link" | sed -E 's/^(SovranOS|Sovran_SystemsOS)-//; s/\.iso$//')
+    if [[ "$old_link" != "$ISO_NAME" ]] || grep -q "Sovran_SystemsOS-${old_ver//./\\.}" "$tree/README.md"; then
+        newest=$(printf '%s\n' "$old_ver" "$VERSION" | sort -V | tail -n 1)
         [[ "$newest" == "$VERSION" ]] || \
-            die "README already links to the newer ${old}; refusing to go back to ${VERSION}."
-        sed "s/Sovran_SystemsOS-${old//./\\.}/Sovran_SystemsOS-${VERSION}/g" \
+            die "README already links to the newer ${old_ver}; refusing to go back to ${VERSION}."
+        sed -E "s/(SovranOS|Sovran_SystemsOS)-${old_ver//./\\.}/SovranOS-${VERSION}/g" \
             "$tree/README.md" > "$WORK_DIR/README.md"
         cat "$WORK_DIR/README.md" > "$tree/README.md"
         # "build:" commits are left out of the generated release notes.

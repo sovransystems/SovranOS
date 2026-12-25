@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # sign-release.sh
-# Cryptographically signs a Sovran_SystemsOS release checksum file (.sha256)
+# Cryptographically signs a SovranOS release checksum file (.sha256)
 # with GPG (detached ASCII-armored .asc signature), verifies the signature,
 # and optionally attaches checksum + signature assets to the GitHub Release.
 #
@@ -18,7 +18,7 @@
 #   -h, --help           Show this help message
 #
 # Environment variables:
-#   ISO_OUT_DIR          Directory containing Sovran_SystemsOS-<VERSION>.iso.sha256 (default: ~/Sovran-builds)
+#   ISO_OUT_DIR          Directory containing SovranOS-<VERSION>.iso.sha256 (default: ~/Sovran-builds)
 #   GPG_KEY_ID           Default GPG key fingerprint/ID for --local-user
 #   GITHUB_REPO          GitHub repository slug for --attach-github
 #   GNUPGHOME            Optional custom GPG home directory (useful in CI/tests)
@@ -102,7 +102,7 @@ if [[ -z "$SHA_PATH" ]]; then
         exit 1
     fi
     OUT_DIR="${ISO_OUT_DIR:-$HOME/Sovran-builds}"
-    SHA_PATH="${OUT_DIR}/Sovran_SystemsOS-${VERSION}.iso.sha256"
+    SHA_PATH="${OUT_DIR}/SovranOS-${VERSION}.iso.sha256"
 fi
 
 if [[ -z "$TAG" && -n "$VERSION" ]]; then
@@ -117,7 +117,7 @@ fi
 # Validate that checksum entries use relative basenames (not local absolute paths)
 if grep -Eq '^[0-9a-fA-F]{64}[[:space:]]+\*?/' "$SHA_PATH"; then
     echo "Error: ${SHA_PATH} contains an absolute file path." >&2
-    echo "Users running 'sha256sum --check' require relative filenames (e.g. Sovran_SystemsOS-1.2.9.iso)." >&2
+    echo "Users running 'sha256sum --check' require relative filenames (e.g. SovranOS-1.3.3.iso)." >&2
     exit 1
 fi
 
