@@ -73,6 +73,15 @@ def test_domain_files_are_chowned_to_caddy_group_not_root() -> None:
     assert "os.chown(tmp_path, pw.pw_uid, 0)" not in priv_helper_py
 
 
+def test_nextcloud_config_php_reads_the_config_variable() -> None:
+    """Nextcloud config.php assigns $CONFIG instead of returning it."""
+    src = _read("modules", "nextcloud.nix")
+    assert "$cfg = @include $argv[1];" not in src
+    assert "$cfg = @include $path;" not in src
+    assert src.count("$CONFIG = null;") >= 3
+    assert src.count("is_array($CONFIG) ? $CONFIG : $returned") >= 3
+
+
 def test_nextcloud_init_scripts_have_valid_bash_syntax() -> None:
     nextcloud = _read("modules", "nextcloud.nix")
     wordpress = _read("modules", "wordpress.nix")

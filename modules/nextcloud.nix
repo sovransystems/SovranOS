@@ -73,6 +73,25 @@ lib.mkIf config.sovran_systemsOS.services.nextcloud {
       # auth always matches what PHP-FPM presents over loopback TCP. Previously,
       # trust auth on 127.0.0.1/::1 masked missing, md5-hashed, or drifted passwords.
       if [ -f "$NC_CONFIG" ]; then
+        # Read into a file so a PHP failure cannot be hidden by process
+        # substitution. The file contains credentials and is removed on exit.
+        NC_CONFIG_DATA="$(mktemp)"
+        trap 'rm -f "$NC_CONFIG_DATA"' EXIT
+        if ! ${config.sovran_systemsOS.phpPackage}/bin/php -r '
+          $CONFIG = null;
+          $returned = @include $argv[1];
+          $cfg = is_array($CONFIG) ? $CONFIG : $returned;
+          if (!is_array($cfg)) { exit(1); }
+          if (strtolower((string)($cfg["dbtype"] ?? "")) !== "pgsql") { exit(0); }
+          echo "CONFIG_HAS_PG=1\0";
+          echo "CFG_DB_USER=" . (string)($cfg["dbuser"] ?? "") . "\0";
+          echo "CFG_DB_NAME=" . (string)($cfg["dbname"] ?? "") . "\0";
+          echo "CFG_DB_PASS=" . (string)($cfg["dbpassword"] ?? "") . "\0";
+          echo "CFG_DB_HOST=" . (string)($cfg["dbhost"] ?? "localhost") . "\0";
+        ' "$NC_CONFIG" > "$NC_CONFIG_DATA"; then
+          echo "Failed to read Nextcloud configuration: $NC_CONFIG" >&2
+          exit 1
+        fi
         while IFS= read -r -d "" kv; do
           case "$kv" in
             CONFIG_HAS_PG=*) CONFIG_HAS_PG="''${kv#CONFIG_HAS_PG=}" ;;
@@ -81,16 +100,9 @@ lib.mkIf config.sovran_systemsOS.services.nextcloud {
             CFG_DB_PASS=*)   CFG_DB_PASS="''${kv#CFG_DB_PASS=}" ;;
             CFG_DB_HOST=*)   CFG_DB_HOST="''${kv#CFG_DB_HOST=}" ;;
           esac
-        done < <(${config.sovran_systemsOS.phpPackage}/bin/php -r '
-          $cfg = @include $argv[1];
-          if (!is_array($cfg)) { exit(0); }
-          if (strtolower((string)($cfg["dbtype"] ?? "")) !== "pgsql") { exit(0); }
-          echo "CONFIG_HAS_PG=1\0";
-          echo "CFG_DB_USER=" . (string)($cfg["dbuser"] ?? "") . "\0";
-          echo "CFG_DB_NAME=" . (string)($cfg["dbname"] ?? "") . "\0";
-          echo "CFG_DB_PASS=" . (string)($cfg["dbpassword"] ?? "") . "\0";
-          echo "CFG_DB_HOST=" . (string)($cfg["dbhost"] ?? "localhost") . "\0";
-        ' "$NC_CONFIG")
+        done < "$NC_CONFIG_DATA"
+        rm -f "$NC_CONFIG_DATA"
+        trap - EXIT
       fi
 
       if [ "$CONFIG_HAS_PG" = "1" ]; then
@@ -130,7 +142,9 @@ lib.mkIf config.sovran_systemsOS.services.nextcloud {
         if [ "$NEED_CONFIG_UPDATE" = "1" ]; then
           ${config.sovran_systemsOS.phpPackage}/bin/php -r '
             $path = $argv[1];
-            $cfg = @include $path;
+            $CONFIG = null;
+            $returned = @include $path;
+            $cfg = is_array($CONFIG) ? $CONFIG : $returned;
             if (!is_array($cfg)) { exit(1); }
             $st = @stat($path);
             $mode = $st ? ($st[2] & 0777) : 0640;
@@ -466,7 +480,9 @@ CREDS
             CFG_DB_NAME=*) CFG_DB_NAME="''${kv#CFG_DB_NAME=}" ;;
           esac
         done < <(${config.sovran_systemsOS.phpPackage}/bin/php -r '
-          $cfg = @include $argv[1];
+          $CONFIG = null;
+          $returned = @include $argv[1];
+          $cfg = is_array($CONFIG) ? $CONFIG : $returned;
           if (is_array($cfg) && strtolower((string)($cfg["dbtype"] ?? "")) === "pgsql" && !empty($cfg["dbname"])) {
             echo "CFG_DB_NAME=" . (string)$cfg["dbname"] . "\0";
           }
