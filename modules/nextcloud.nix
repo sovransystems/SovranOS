@@ -527,9 +527,9 @@ CREDS
     user = "caddy";
     group = "php";
     phpPackage = config.sovran_systemsOS.phpPackage;
-    phpOptions = lib.mkAfter ''
-      output_buffering = 0
-    '';
+    phpOptions = {
+      "output_buffering" = 0;
+    };
     settings = {
       "pm" = "dynamic";
       "pm.max_children" = 75;
