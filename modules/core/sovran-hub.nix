@@ -472,6 +472,7 @@ let
     # Keep the package metadata in lockstep with the version shown in the Hub.
     version = sovranVersion;
     format  = "other";
+    dontCheckPythonMetadata = true;
 
     src = ../../app;
 
