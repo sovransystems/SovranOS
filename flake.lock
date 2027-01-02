@@ -125,11 +125,11 @@
         "systems": "systems"
       },
       "locked": {
-        "lastModified": 1798909336,
-        "narHash": "sha256-7F+yVEmNyztTfGSJx37OoJTUhFuBWHAjA2uwG1oiatw=",
+        "lastModified": 1798918145,
+        "narHash": "sha256-p0ZcPJh75DtqkVC3iAFamq+41U/s1kI6TLJNMrdpYdM=",
         "owner": "nix-community",
         "repo": "nixvim",
-        "rev": "22f1c301f23e88b1d82619ced9b2e4e67e8fb85b",
+        "rev": "434cd1620f894bfa0c8bbf94ab852a3f151b86bb",
         "type": "github"
       },
       "original": {
@@ -152,11 +152,11 @@
         "nixpkgs": "nixpkgs_4"
       },
       "locked": {
-        "lastModified": 1798908736,
-        "narHash": "sha256-GN9D41efxr/RMW+2QXCpwrqjOfKiPiUry/TyczRlaZk=",
+        "lastModified": 1798920383,
+        "narHash": "sha256-d2UFm4S31fYBu8ZTHAyPW6jdK35jLqaE0eg57H4HaAc=",
         "owner": "sovransystems",
         "repo": "Sovran_Bitcoin",
-        "rev": "debec63ac71640ff12866b313c113681cc5e7f24",
+        "rev": "8f428edf61d7d0d38d94a33e54f2b71fe87a0738",
         "type": "github"
       },
       "original": {
